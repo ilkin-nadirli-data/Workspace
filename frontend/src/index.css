@@ -2,8 +2,11 @@
 
 @theme {
   --color-primary: #44766C;
+  --color-primary-80: #699189;
+  --color-primary-60: #8FADA7;
   --color-dark: #16423C;
   --color-light: #D3E8BF;
+  --color-surface: #F7FAF8;
   --font-heading: "Poppins", sans-serif;
   --font-body: "Inter", sans-serif;
 }
@@ -12,6 +15,7 @@ body {
   font-family: var(--font-body);
   color: #16423C;
   background-color: #FFFFFF;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1, h2, h3, h4 {

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { UserPlus, CheckCircle2, AlertCircle } from 'lucide-react'
+import { CheckCircle2, AlertCircle } from 'lucide-react'
 
 const initialForm = {
   fullName: '',
-  groupMajor: '',
+  facultyMajor: '',
   email: '',
   password: '',
   confirmPassword: '',
@@ -23,15 +23,15 @@ function Register() {
     const nextErrors = {}
 
     if (!values.fullName.trim()) {
-      nextErrors.fullName = 'Ad və Soyad daxil edilməlidir.'
+      nextErrors.fullName = 'Ad və soyad daxil edilməlidir.'
     }
 
-    if (!values.groupMajor.trim()) {
-      nextErrors.groupMajor = 'Qrup və ya ixtisas daxil edilməlidir.'
+    if (!values.facultyMajor.trim()) {
+      nextErrors.facultyMajor = 'Fakültə və ixtisas daxil edilməlidir.'
     }
 
     if (!values.email.trim()) {
-      nextErrors.email = 'Universitet e-poçtu daxil edilməlidir.'
+      nextErrors.email = 'E-poçt ünvanı daxil edilməlidir.'
     } else if (!isValidQuEmail(values.email)) {
       nextErrors.email = 'Yalnız @qu.edu.az universitet e-poçtu ilə qeydiyyat mümkündür.'
     }
@@ -45,7 +45,7 @@ function Register() {
     if (!values.confirmPassword) {
       nextErrors.confirmPassword = 'Şifrə təsdiqi daxil edilməlidir.'
     } else if (values.confirmPassword !== values.password) {
-      nextErrors.confirmPassword = 'Şifrələr uyğun gəlmir.'
+      nextErrors.confirmPassword = 'Daxil edilən şifrələr uyğun gəlmir.'
     }
 
     return nextErrors
@@ -81,47 +81,69 @@ function Register() {
   }
 
   const inputClass = (hasError) =>
-    `mt-1.5 block w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-dark placeholder:text-dark/40 transition focus:outline-none focus:ring-2 ${
+    `mt-2 block w-full rounded-xl border bg-white px-4 py-3 text-sm text-dark placeholder:text-dark/40 transition focus:outline-none focus:ring-2 ${
       hasError
         ? 'border-red-500 focus:border-red-500 focus:ring-red-200'
-        : 'border-primary/25 focus:border-primary focus:ring-primary/25'
+        : 'border-primary/35 focus:border-primary focus:ring-primary/25'
     }`
 
+  const hasValidationErrors = Object.values(errors).some(Boolean)
+
   return (
-    <section className="mx-auto flex max-w-7xl justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-lg rounded-2xl border border-primary/15 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-dark">
-            <UserPlus className="h-6 w-6 text-primary" />
-          </div>
+    <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+      <div className="mx-auto w-full max-w-[640px] rounded-2xl border border-primary/20 bg-white p-6 shadow-2xs sm:p-10">
+        {/* Header (UX Copywriting Page 11: "Yeni hesab yaradın") */}
+        <div>
           <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">
-            Tələbə Qeydiyyatı
+            Yeni hesab yaradın
           </h1>
-          <p className="mt-1.5 text-sm text-dark/70">
-            Bridge platformasına qoşulmaq üçün universitet hesabınızla qeydiyyatdan keçin.
+          <p className="mt-2 text-sm text-dark/75">
+            Ulduz (*) ilə işarələnmiş xanaların doldurulması məcburidir.
           </p>
         </div>
 
+        {/* Success Notification (UX Copywriting Page 8 Section 6.1) */}
         {submittedUser && (
           <div
             role="status"
-            className="mb-6 flex items-start gap-3 rounded-xl border border-primary/30 bg-light/45 p-4 text-dark"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-primary/35 bg-light/45 p-4 text-dark"
           >
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <div className="text-sm">
-              <p className="font-semibold">Qeydiyyat uğurla tamamlandı!</p>
+              <p className="font-semibold">Qeydiyyat uğurla tamamlandı</p>
               <p className="mt-0.5 text-dark/80">
-                Xoş gəldiniz, <span className="font-medium">{submittedUser.fullName}</span> ({submittedUser.email}). İndi hesabınıza daxil ola bilərsiniz.
+                <span className="font-medium">{submittedUser.fullName}</span> ({submittedUser.email}) üçün yeni hesab yaradıldı. İndi hesabınıza daxil ola bilərsiniz.
               </p>
             </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {/* Ad və Soyad */}
+        {/* Error Summary Banner (UX Copywriting Page 9 Section 6.2) */}
+        {hasValidationErrors && (
+          <div
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+            <div className="text-sm">
+              <p className="font-semibold">
+                {errors.email && formData.email.trim()
+                  ? 'E-poçt ünvanı düzgün deyil'
+                  : 'Məcburi xanalar doldurulmayıb'}
+              </p>
+              <p className="mt-0.5 text-xs text-red-800">
+                Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri düzgün doldurun.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Registration Form matching Figma (126:108) */}
+        <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-5">
+          {/* Ad və soyad */}
           <div>
             <label htmlFor="fullName" className="block text-sm font-medium text-dark">
-              Ad və Soyad <span className="text-red-600">*</span>
+              Ad və soyad *
             </label>
             <input
               id="fullName"
@@ -129,43 +151,37 @@ function Register() {
               type="text"
               value={formData.fullName}
               onChange={handleChange}
-              placeholder="Məsələn: Aysel Məmmədova"
+              placeholder="Məsələn: Fatimə Məmmədova"
               className={inputClass(Boolean(errors.fullName))}
             />
             {errors.fullName && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.fullName}</span>
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.fullName}</p>
             )}
           </div>
 
-          {/* Qrup / İxtisas */}
+          {/* Fakültə və ixtisas */}
           <div>
-            <label htmlFor="groupMajor" className="block text-sm font-medium text-dark">
-              Qrup / İxtisas <span className="text-red-600">*</span>
+            <label htmlFor="facultyMajor" className="block text-sm font-medium text-dark">
+              Fakültə və ixtisas *
             </label>
             <input
-              id="groupMajor"
-              name="groupMajor"
+              id="facultyMajor"
+              name="facultyMajor"
               type="text"
-              value={formData.groupMajor}
+              value={formData.facultyMajor}
               onChange={handleChange}
-              placeholder="Məsələn: Kompüter mühəndisliyi - KM24"
-              className={inputClass(Boolean(errors.groupMajor))}
+              placeholder="Məsələn: İnformasiya texnologiyaları fakültəsi, Kompüter elmləri"
+              className={inputClass(Boolean(errors.facultyMajor))}
             />
-            {errors.groupMajor && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.groupMajor}</span>
-              </p>
+            {errors.facultyMajor && (
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.facultyMajor}</p>
             )}
           </div>
 
           {/* Universitet e-poçtu */}
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-dark">
-              Universitet e-poçtu <span className="text-red-600">*</span>
+              Universitet e-poçtu *
             </label>
             <input
               id="email"
@@ -173,21 +189,18 @@ function Register() {
               type="email"
               value={formData.email}
               onChange={handleChange}
-              placeholder="ad.soyad@qu.edu.az"
+              placeholder="numune@qu.edu.az"
               className={inputClass(Boolean(errors.email))}
             />
             {errors.email && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.email}</span>
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.email}</p>
             )}
           </div>
 
           {/* Şifrə */}
           <div>
             <label htmlFor="password" className="block text-sm font-medium text-dark">
-              Şifrə <span className="text-red-600">*</span>
+              Şifrə *
             </label>
             <input
               id="password"
@@ -195,21 +208,18 @@ function Register() {
               type="password"
               value={formData.password}
               onChange={handleChange}
-              placeholder="Ən azı 6 simvol"
+              placeholder="Ən azı 6 simvol daxil edin"
               className={inputClass(Boolean(errors.password))}
             />
             {errors.password && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.password}</span>
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.password}</p>
             )}
           </div>
 
           {/* Şifrəni təsdiqlə */}
           <div>
             <label htmlFor="confirmPassword" className="block text-sm font-medium text-dark">
-              Şifrəni təsdiqlə <span className="text-red-600">*</span>
+              Şifrəni təsdiqlə *
             </label>
             <input
               id="confirmPassword"
@@ -221,28 +231,29 @@ function Register() {
               className={inputClass(Boolean(errors.confirmPassword))}
             />
             {errors.confirmPassword && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.confirmPassword}</span>
+              <p className="mt-1.5 text-xs font-medium text-red-600">
+                {errors.confirmPassword}
               </p>
             )}
           </div>
 
-          <button
-            type="submit"
-            className="mt-2 w-full cursor-pointer rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
-          >
-            Qeydiyyatdan keç
-          </button>
+          <div className="pt-2">
+            <button
+              type="submit"
+              className="inline-flex min-w-[220px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
+            >
+              Qeydiyyatdan keç
+            </button>
+          </div>
         </form>
 
-        <p className="mt-6 text-center text-sm text-dark/75">
+        <p className="mt-7 border-t border-primary/10 pt-5 text-sm text-dark/80">
           Artıq hesabınız var?{' '}
           <Link
             to="/login"
             className="font-semibold text-primary underline-offset-4 hover:text-dark hover:underline"
           >
-            Daxil olun
+            Daxil ol
           </Link>
         </p>
       </div>

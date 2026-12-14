@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LogIn, CheckCircle2, AlertCircle } from 'lucide-react'
+import { CheckCircle2, AlertCircle, Info } from 'lucide-react'
 
 const initialForm = {
   email: '',
@@ -15,14 +15,16 @@ function Login() {
   const [formData, setFormData] = useState(initialForm)
   const [errors, setErrors] = useState({})
   const [loggedInEmail, setLoggedInEmail] = useState('')
+  const [forgotPasswordNotice, setForgotPasswordNotice] = useState(false)
 
   const validate = (values) => {
     const nextErrors = {}
 
     if (!values.email.trim()) {
-      nextErrors.email = 'Universitet e-poçtu daxil edilməlidir.'
+      nextErrors.email = 'E-poçt ünvanı daxil edilməlidir.'
     } else if (!isValidQuEmail(values.email)) {
-      nextErrors.email = 'Yalnız @qu.edu.az universitet e-poçtu ilə giriş mümkündür.'
+      nextErrors.email =
+        'Yalnız @qu.edu.az universitet e-poçtu ilə giriş mümkündür (məsələn: numune@qu.edu.az).'
     }
 
     if (!values.password) {
@@ -56,52 +58,92 @@ function Login() {
     }
 
     setErrors({})
+    setForgotPasswordNotice(false)
     setLoggedInEmail(formData.email.trim().toLowerCase())
     setFormData(initialForm)
   }
 
   const inputClass = (hasError) =>
-    `mt-1.5 block w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-dark placeholder:text-dark/40 transition focus:outline-none focus:ring-2 ${
+    `mt-2 block w-full rounded-xl border bg-white px-4 py-3 text-sm text-dark placeholder:text-dark/40 transition focus:outline-none focus:ring-2 ${
       hasError
         ? 'border-red-500 focus:border-red-500 focus:ring-red-200'
-        : 'border-primary/25 focus:border-primary focus:ring-primary/25'
+        : 'border-primary/35 focus:border-primary focus:ring-primary/25'
     }`
 
+  const hasValidationErrors = Object.values(errors).some(Boolean)
+
   return (
-    <section className="mx-auto flex max-w-7xl justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md rounded-2xl border border-primary/15 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-dark">
-            <LogIn className="h-6 w-6 text-primary" />
-          </div>
+    <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+      <div className="mx-auto w-full max-w-[640px] rounded-2xl border border-primary/20 bg-white p-6 shadow-2xs sm:p-10">
+        {/* Header (UX Copywriting Page 11: "Hesaba daxil olun") */}
+        <div>
           <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">
-            Hesaba Giriş
+            Hesaba daxil olun
           </h1>
-          <p className="mt-1.5 text-sm text-dark/70">
-            Universitet e-poçtunuz və şifrənizlə Bridge hesabınıza daxil olun.
+          <p className="mt-2 text-sm leading-relaxed text-dark/75">
+            Platforma imkanlarından istifadə etmək üçün universitet e-poçtu və ya hesab məlumatlarınızla daxil olun.
           </p>
         </div>
 
+        {/* Success Notification */}
         {loggedInEmail && (
           <div
             role="status"
-            className="mb-6 flex items-start gap-3 rounded-xl border border-primary/30 bg-light/45 p-4 text-dark"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-primary/35 bg-light/45 p-4 text-dark"
           >
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <div className="text-sm">
-              <p className="font-semibold">Giriş uğurla tamamlandı!</p>
+              <p className="font-semibold">Hesaba daxil oldunuz</p>
               <p className="mt-0.5 text-dark/80">
-                <span className="font-medium">{loggedInEmail}</span> hesabı ilə platformaya daxil oldunuz.
+                <span className="font-medium">{loggedInEmail}</span> hesabı ilə sistemə giriş təsdiqləndi.
               </p>
             </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {/* Universitet e-poçtu */}
+        {/* Two-Part Error Banner (UX Copywriting Section 6.2 & Section 8) */}
+        {hasValidationErrors && (
+          <div
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+            <div className="text-sm">
+              <p className="font-semibold">
+                {errors.email && !formData.email.trim()
+                  ? 'Məcburi xanalar doldurulmayıb'
+                  : errors.email
+                    ? 'E-poçt ünvanı düzgün deyil'
+                    : 'Məcburi xanalar doldurulmayıb'}
+              </p>
+              <p className="mt-0.5 text-xs text-red-800">
+                Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri doldurun.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Forgot Password Helper */}
+        {forgotPasswordNotice && (
+          <div
+            role="status"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-primary/25 bg-surface p-4 text-dark"
+          >
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <div className="text-sm">
+              <p className="font-semibold">Şifrənin bərpası</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-dark/75">
+                Şifrənizi sıfırlamaq üçün universitet İT dəstək xidmətinə müraciət edin və ya qeydiyyatdan keçdiyiniz @qu.edu.az e-poçt ünvanını yoxlayın.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Form matching Figma (126:148) */}
+        <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-5">
           <div>
             <label htmlFor="loginEmail" className="block text-sm font-medium text-dark">
-              Universitet e-poçtu <span className="text-red-600">*</span>
+              E-poçt ünvanı *
             </label>
             <input
               id="loginEmail"
@@ -109,22 +151,27 @@ function Login() {
               type="email"
               value={formData.email}
               onChange={handleChange}
-              placeholder="ad.soyad@qu.edu.az"
+              placeholder="numune@qu.edu.az"
               className={inputClass(Boolean(errors.email))}
             />
             {errors.email && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.email}</span>
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.email}</p>
             )}
           </div>
 
-          {/* Şifrə */}
           <div>
-            <label htmlFor="loginPassword" className="block text-sm font-medium text-dark">
-              Şifrə <span className="text-red-600">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="loginPassword" className="block text-sm font-medium text-dark">
+                Şifrə *
+              </label>
+              <button
+                type="button"
+                onClick={() => setForgotPasswordNotice((prev) => !prev)}
+                className="cursor-pointer text-xs font-semibold text-primary hover:text-dark hover:underline"
+              >
+                Şifrəni unutmusunuz?
+              </button>
+            </div>
             <input
               id="loginPassword"
               name="password"
@@ -135,28 +182,27 @@ function Login() {
               className={inputClass(Boolean(errors.password))}
             />
             {errors.password && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{errors.password}</span>
-              </p>
+              <p className="mt-1.5 text-xs font-medium text-red-600">{errors.password}</p>
             )}
           </div>
 
-          <button
-            type="submit"
-            className="mt-2 w-full cursor-pointer rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
-          >
-            Daxil ol
-          </button>
+          <div className="pt-2">
+            <button
+              type="submit"
+              className="inline-flex min-w-[200px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
+            >
+              Daxil ol
+            </button>
+          </div>
         </form>
 
-        <p className="mt-6 text-center text-sm text-dark/75">
+        <p className="mt-7 border-t border-primary/10 pt-5 text-sm text-dark/80">
           Hesabınız yoxdur?{' '}
           <Link
             to="/register"
             className="font-semibold text-primary underline-offset-4 hover:text-dark hover:underline"
           >
-            Qeydiyyatdan keçin
+            Qeydiyyatdan keç
           </Link>
         </p>
       </div>
