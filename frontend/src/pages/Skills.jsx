@@ -1,82 +1,107 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search, SearchX, PlusCircle, X } from 'lucide-react'
-import { categories, mockData, getCategoryName } from '../data/mockData'
+import { Search, SearchX, PlusCircle, X, AlertCircle } from 'lucide-react'
+import { categories } from '../data/mockData'
+import { getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 
-function normalizeText(str = '') {
-  return str.toLocaleLowerCase('az').trim()
+function resolveInitialCategory(paramValue) {
+  if (!paramValue) return 'Hamısı'
+  const byId = categories.find((c) => c.id === paramValue)
+  if (byId) return byId.name
+  const byName = categories.find(
+    (c) => c.name.toLowerCase() === paramValue.toLowerCase()
+  )
+  return byName ? byName.name : 'Hamısı'
 }
 
 function Skills() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const initialCategory = searchParams.get('category') || 'all'
-
   const [inputValue, setInputValue] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategoryId, setSelectedCategoryId] = useState(
-    categories.some((c) => c.id === initialCategory) ? initialCategory : 'all'
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    resolveInitialCategory(searchParams.get('category'))
   )
+
+  const [skills, setSkills] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoading(true)
+      setError('')
+      setDebouncedSearch(inputValue)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [inputValue])
+
+  useEffect(() => {
+    let active = true
+    const categoryParam = selectedCategory === 'Hamısı' ? '' : selectedCategory
+    getSkills(debouncedSearch, categoryParam)
+      .then((data) => {
+        if (!active) return
+        setSkills(Array.isArray(data) ? data : [])
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err.message || 'Elanları yükləmək mümkün olmadı.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [debouncedSearch, selectedCategory, reloadTick])
+
+  const handleRetry = () => {
+    setLoading(true)
+    setError('')
+    setReloadTick((n) => n + 1)
+  }
 
   const handleSearchSubmit = (e) => {
     e.preventDefault()
-    setSearchQuery(inputValue)
+    setLoading(true)
+    setError('')
+    setDebouncedSearch(inputValue)
   }
 
-  const handleInputChange = (e) => {
-    const val = e.target.value
-    setInputValue(val)
-    setSearchQuery(val)
-  }
-
-  const handleCategorySelect = (categoryId) => {
-    setSelectedCategoryId(categoryId)
-    if (categoryId === 'all') {
+  const handleCategorySelect = (categoryName) => {
+    setLoading(true)
+    setError('')
+    setSelectedCategory(categoryName)
+    if (categoryName === 'Hamısı') {
       searchParams.delete('category')
       setSearchParams(searchParams, { replace: true })
     } else {
-      setSearchParams({ category: categoryId }, { replace: true })
+      setSearchParams({ category: categoryName }, { replace: true })
     }
-  }
-
-  const handleClearSearch = () => {
-    setInputValue('')
-    setSearchQuery('')
   }
 
   const handleResetFilters = () => {
     setInputValue('')
-    setSearchQuery('')
-    handleCategorySelect('all')
+    setDebouncedSearch('')
+    handleCategorySelect('Hamısı')
   }
 
-  const filteredItems = useMemo(() => {
-    const query = normalizeText(searchQuery)
+  const handleSkillUpdated = (updated) => {
+    setSkills((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+  }
 
-    return mockData.filter((item) => {
-      const matchesCategory =
-        selectedCategoryId === 'all' || item.categoryId === selectedCategoryId
+  const handleSkillDeleted = (deletedId) => {
+    setSkills((prev) => prev.filter((s) => s.id !== deletedId))
+  }
 
-      if (!matchesCategory) return false
-      if (!query) return true
-
-      const categoryName = getCategoryName(item.categoryId)
-      const searchableParts = [
-        item.title,
-        item.description,
-        categoryName,
-        ...(Array.isArray(item.requiredSkills) ? item.requiredSkills : []),
-      ]
-
-      return searchableParts.some((part) => normalizeText(part).includes(query))
-    })
-  }, [searchQuery, selectedCategoryId])
-
-  const hasActiveFilters = Boolean(searchQuery.trim()) || selectedCategoryId !== 'all'
+  const hasActiveFilters =
+    Boolean(inputValue.trim()) || selectedCategory !== 'Hamısı'
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
-      {/* Page Header (UX Copywriting Page 11: "Bütün elanlar") */}
+      {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-heading text-3xl font-bold text-dark sm:text-4xl">
@@ -96,7 +121,7 @@ function Skills() {
         </Link>
       </div>
 
-      {/* Full-Width Search Panel matching Figma (58:66) + UX Copywriting */}
+      {/* Full-Width Search Panel */}
       <form onSubmit={handleSearchSubmit} className="mt-7">
         <label htmlFor="skills-search" className="mb-1.5 block text-xs font-semibold text-dark/75">
           Axtarış
@@ -111,14 +136,17 @@ function Skills() {
               id="skills-search"
               type="text"
               value={inputValue}
-              onChange={handleInputChange}
-              placeholder="Elan adı, bacarıq və ya açar söz daxil edin..."
+              onChange={(e) => setInputValue(e.target.value)}
+              placeholder="Elan adı və ya açar söz daxil edin..."
               className="w-full rounded-xl border border-primary/30 bg-white py-3 pr-10 pl-11 text-sm text-dark placeholder:text-dark/45 transition focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             />
             {inputValue && (
               <button
                 type="button"
-                onClick={handleClearSearch}
+                onClick={() => {
+                  setInputValue('')
+                  setDebouncedSearch('')
+                }}
                 aria-label="Təmizlə"
                 className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-dark/55 transition-colors hover:bg-surface hover:text-dark"
               >
@@ -136,16 +164,16 @@ function Skills() {
         </div>
       </form>
 
-      {/* Horizontal Category Filter Pills matching Figma (58:68) */}
+      {/* Horizontal Category Filter Pills */}
       <div className="mt-5">
         <p className="mb-2 text-xs font-semibold text-dark/70">Filtrlər</p>
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Kateqoriyalar">
           <button
             type="button"
-            onClick={() => handleCategorySelect('all')}
-            aria-pressed={selectedCategoryId === 'all'}
+            onClick={() => handleCategorySelect('Hamısı')}
+            aria-pressed={selectedCategory === 'Hamısı'}
             className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-              selectedCategoryId === 'all'
+              selectedCategory === 'Hamısı'
                 ? 'bg-primary text-white shadow-2xs'
                 : 'border border-primary/25 bg-surface text-dark hover:bg-light/55'
             }`}
@@ -154,12 +182,12 @@ function Skills() {
           </button>
 
           {categories.map((cat) => {
-            const isActive = selectedCategoryId === cat.id
+            const isActive = selectedCategory === cat.name
             return (
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => handleCategorySelect(cat.id)}
+                onClick={() => handleCategorySelect(cat.name)}
                 aria-pressed={isActive}
                 className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                   isActive
@@ -176,7 +204,7 @@ function Skills() {
 
       {/* Active Filter Summary */}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-dark/70">
-        <span>Nəticələr: {filteredItems.length} elan</span>
+        <span>{loading ? 'Yüklənir...' : `Nəticələr: ${skills.length} elan`}</span>
         {hasActiveFilters && (
           <button
             type="button"
@@ -188,11 +216,42 @@ function Skills() {
         )}
       </div>
 
-      {/* 3-Column Grid or Empty State (UX Copywriting Page 10 Section 6.4) */}
-      {filteredItems.length > 0 ? (
+      {/* Error State */}
+      {error && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-dark"
+          >
+            Yenidən yoxla
+          </button>
+        </div>
+      )}
+
+      {/* Loading Skeletons / Grid / Empty State */}
+      {loading ? (
         <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filteredItems.map((item) => (
-            <SkillCard key={item.id} skill={item} />
+          {[0, 1, 2, 3, 4, 5].map((n) => (
+            <div
+              key={n}
+              className="h-80 animate-pulse rounded-2xl border border-primary/15 bg-surface"
+            />
+          ))}
+        </div>
+      ) : skills.length > 0 ? (
+        <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {skills.map((item) => (
+            <SkillCard
+              key={item.id}
+              skill={item}
+              onUpdated={handleSkillUpdated}
+              onDeleted={handleSkillDeleted}
+            />
           ))}
         </div>
       ) : (
@@ -211,7 +270,7 @@ function Skills() {
             onClick={handleResetFilters}
             className="mt-5 cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
           >
-            Axtarışı təmizlə
+            Filtrləri təmizlə
           </button>
         </div>
       )}

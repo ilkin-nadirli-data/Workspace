@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-import { Menu, X } from 'lucide-react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Menu, X, User, LogOut } from 'lucide-react'
+import { useAuth } from '../context/useAuth'
 
 const navItems = [
   { label: 'Ana səhifə', to: '/', end: true },
@@ -11,8 +12,16 @@ const navItems = [
 
 function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const { user, isAuthenticated, logout } = useAuth()
+  const navigate = useNavigate()
 
   const closeMenu = () => setMobileOpen(false)
+
+  const handleLogout = () => {
+    logout()
+    closeMenu()
+    navigate('/')
+  }
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-dark/15 bg-primary text-white shadow-xs">
@@ -52,14 +61,31 @@ function Navbar() {
           ))}
         </nav>
 
-        {/* Desktop Giriş Button */}
-        <div className="hidden md:flex md:items-center">
-          <Link
-            to="/login"
-            className="inline-flex items-center justify-center rounded-xl bg-light px-6 py-2.5 font-heading text-sm font-semibold text-dark shadow-2xs transition-colors duration-150 hover:bg-white focus:ring-2 focus:ring-light/60 focus:outline-none"
-          >
-            Giriş
-          </Link>
+        {/* Desktop Auth Area */}
+        <div className="hidden md:flex md:items-center md:gap-3">
+          {isAuthenticated && user ? (
+            <>
+              <div className="flex items-center gap-2 rounded-xl bg-dark/35 px-3.5 py-2 text-xs font-medium text-white">
+                <User className="h-4 w-4 text-light" />
+                <span className="max-w-[160px] truncate">{user.full_name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-light px-4 py-2 font-heading text-sm font-semibold text-dark shadow-2xs transition-colors duration-150 hover:bg-white focus:ring-2 focus:ring-light/60 focus:outline-none"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Çıxış</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              className="inline-flex items-center justify-center rounded-xl bg-light px-6 py-2.5 font-heading text-sm font-semibold text-dark shadow-2xs transition-colors duration-150 hover:bg-white focus:ring-2 focus:ring-light/60 focus:outline-none"
+            >
+              Giriş
+            </Link>
+          )}
         </div>
 
         {/* Mobile Hamburger Button (<768px) */}
@@ -97,13 +123,33 @@ function Navbar() {
             ))}
 
             <div className="mt-2 border-t border-white/10 pt-3">
-              <Link
-                to="/login"
-                onClick={closeMenu}
-                className="flex w-full items-center justify-center rounded-xl bg-light px-4 py-2.5 font-heading text-sm font-semibold text-dark transition-colors hover:bg-white"
-              >
-                Giriş
-              </Link>
+              {isAuthenticated && user ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2.5 rounded-xl bg-white/8 px-4 py-2.5 text-sm text-white">
+                    <User className="h-4 w-4 shrink-0 text-light" />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{user.full_name}</p>
+                      <p className="truncate text-xs text-white/65">{user.email}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-light px-4 py-2.5 font-heading text-sm font-semibold text-dark transition-colors hover:bg-white"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Çıxış</span>
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  to="/login"
+                  onClick={closeMenu}
+                  className="flex w-full items-center justify-center rounded-xl bg-light px-4 py-2.5 font-heading text-sm font-semibold text-dark transition-colors hover:bg-white"
+                >
+                  Giriş
+                </Link>
+              )}
             </div>
           </nav>
         </div>

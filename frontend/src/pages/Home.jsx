@@ -1,20 +1,62 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, PlusCircle, Code2, Rocket, Cpu, Layers } from 'lucide-react'
-import { categories, mockData, mockSkills, mockEvents, getCategoryName } from '../data/mockData'
+import { ArrowRight, PlusCircle, Code2, Rocket, Cpu, Layers, AlertCircle } from 'lucide-react'
+import { categories } from '../data/mockData'
+import { getEvents, getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 import EventCard from '../components/EventCard'
 
 const featuredCategories = categories.slice(0, 6)
+const heroIcons = [Rocket, Code2, Cpu]
 
 function Home() {
-  const latestSkills = mockSkills.slice(0, 3)
-  const upcomingEvents = mockEvents.slice(0, 3)
-  const heroHighlights = [mockData[0], mockData[1], mockData[6]].filter(Boolean)
-  const heroIcons = [Code2, Rocket, Cpu]
+  const [skills, setSkills] = useState([])
+  const [events, setEvents] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([getSkills(), getEvents()])
+      .then(([skillsData, eventsData]) => {
+        if (!active) return
+        setSkills(Array.isArray(skillsData) ? skillsData : [])
+        setEvents(Array.isArray(eventsData) ? eventsData : [])
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err.message || 'Məlumatları yükləmək mümkün olmadı.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [reloadTick])
+
+  const handleRetry = () => {
+    setLoading(true)
+    setError('')
+    setReloadTick((n) => n + 1)
+  }
+
+  const handleSkillUpdated = (updated) => {
+    setSkills((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+  }
+
+  const handleSkillDeleted = (deletedId) => {
+    setSkills((prev) => prev.filter((s) => s.id !== deletedId))
+  }
+
+  const latestSkills = skills.slice(0, 3)
+  const upcomingEvents = events.slice(0, 3)
+  const heroHighlights = [...skills.slice(0, 2), ...events.slice(0, 1)]
 
   return (
     <div className="space-y-16 pb-16">
-      {/* Hero Section matching Figma (56:19) + UX Copywriting Document (Page 11) */}
+      {/* Hero Section */}
       <section className="border-b border-primary/15 bg-surface pt-10 pb-14 sm:pt-14 sm:pb-20">
         <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-12 lg:px-8">
           {/* Left Column */}
@@ -51,7 +93,7 @@ function Home() {
             </div>
           </div>
 
-          {/* Right Column Visual Showcase Card matching Figma Rectangle 3 */}
+          {/* Right Column Visual Showcase Card */}
           <div className="rounded-3xl border border-primary/25 bg-dark p-6 text-white shadow-lg sm:p-8">
             <div className="flex items-center justify-between border-b border-white/12 pb-4">
               <div className="flex items-center gap-2.5">
@@ -60,50 +102,65 @@ function Home() {
                 </span>
                 <div>
                   <p className="font-heading text-sm font-semibold text-white">UniGroup Platforması</p>
-                  <p className="text-xs text-white/65">Aktiv layihə və tədbir elanları</p>
+                  <p className="text-xs text-white/65">Canlı universitet icması</p>
                 </div>
               </div>
               <span className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-light">
-                {mockData.length} elan
+                {loading ? '...' : `${skills.length + events.length} elan`}
               </span>
             </div>
 
             <div className="mt-5 space-y-3">
-              {heroHighlights.map((entry, idx) => {
-                const IconComp = heroIcons[idx] || Code2
-                return (
+              {loading ? (
+                [0, 1, 2].map((idx) => (
                   <div
-                    key={entry.id}
-                    className="flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/8 p-3.5"
-                  >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-light text-dark">
-                      <IconComp className="h-5 w-5" aria-hidden="true" />
+                    key={idx}
+                    className="h-16 animate-pulse rounded-2xl bg-white/10"
+                  />
+                ))
+              ) : heroHighlights.length > 0 ? (
+                heroHighlights.map((entry, idx) => {
+                  const IconComp = heroIcons[idx] || Code2
+                  const subtitle = entry.author
+                    ? `${entry.category} · ${entry.author.full_name}`
+                    : `${entry.category} · ${entry.location || ''}`
+                  return (
+                    <div
+                      key={`${entry.category}-${entry.id}`}
+                      className="flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/8 p-3.5"
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-light text-dark">
+                        <IconComp className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-white">{entry.title}</p>
+                        <p className="truncate text-xs text-white/70">{subtitle}</p>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-white">{entry.title}</p>
-                      <p className="truncate text-xs text-white/70">
-                        {getCategoryName(entry.categoryId)} · {entry.requiredSkills.slice(0, 2).join(', ')}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-primary/70 px-2.5 py-1 text-[11px] font-semibold text-light">
-                      {entry.buttonText}
-                    </span>
-                  </div>
-                )
-              })}
+                  )
+                })
+              ) : (
+                <p className="py-6 text-center text-xs text-white/70">
+                  Hazırda aktiv elan yoxdur.
+                </p>
+              )}
             </div>
 
             <div className="mt-5 grid grid-cols-3 gap-3 border-t border-white/12 pt-4 text-center">
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
-                <p className="font-heading text-lg font-bold text-light">{mockData.length}</p>
-                <p className="text-[11px] text-white/70">Aktiv elan</p>
+                <p className="font-heading text-lg font-bold text-light">
+                  {loading ? '-' : skills.length}
+                </p>
+                <p className="text-[11px] text-white/70">Bacarıq elanı</p>
               </div>
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
                 <p className="font-heading text-lg font-bold text-light">{categories.length}</p>
                 <p className="text-[11px] text-white/70">Kateqoriya</p>
               </div>
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
-                <p className="font-heading text-lg font-bold text-light">{mockEvents.length}</p>
+                <p className="font-heading text-lg font-bold text-light">
+                  {loading ? '-' : events.length}
+                </p>
                 <p className="text-[11px] text-white/70">Tədbir</p>
               </div>
             </div>
@@ -111,7 +168,26 @@ function Home() {
         </div>
       </section>
 
-      {/* Categories Quick Navigation (UX Copywriting Page 11: "Kateqoriyalar üzrə keçid") */}
+      {/* Error Banner if API unreachable */}
+      {error && (
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-dark"
+            >
+              Yenidən yoxla
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Categories Quick Navigation */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-lg font-semibold text-dark sm:text-xl">
@@ -128,7 +204,7 @@ function Home() {
           {featuredCategories.map((cat) => (
             <Link
               key={cat.id}
-              to={`/skills?category=${cat.id}`}
+              to={`/skills?category=${encodeURIComponent(cat.name)}`}
               className="rounded-xl border border-primary/25 bg-surface px-4 py-2 text-sm font-medium text-dark transition-colors hover:border-primary hover:bg-light/55"
             >
               {cat.name}
@@ -137,7 +213,7 @@ function Home() {
         </div>
       </section>
 
-      {/* Latest Skills & Project Listings Section matching Figma (81:18) */}
+      {/* Latest Skills Section */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -157,14 +233,39 @@ function Home() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {latestSkills.map((skill) => (
-            <SkillCard key={skill.id} skill={skill} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((n) => (
+              <div
+                key={n}
+                className="h-80 animate-pulse rounded-2xl border border-primary/15 bg-surface"
+              />
+            ))}
+          </div>
+        ) : latestSkills.length > 0 ? (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {latestSkills.map((skill) => (
+              <SkillCard
+                key={skill.id}
+                skill={skill}
+                onUpdated={handleSkillUpdated}
+                onDeleted={handleSkillDeleted}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-primary/30 bg-surface p-10 text-center">
+            <p className="font-heading text-base font-semibold text-dark">
+              Hələ elan yerləşdirilməyib
+            </p>
+            <p className="mt-1 text-sm text-dark/70">
+              İlk bacarıq və ya layihə elanını siz yaradın.
+            </p>
+          </div>
+        )}
       </section>
 
-      {/* Upcoming Events Section matching Figma (81:46) */}
+      {/* Upcoming Events Section */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -184,11 +285,28 @@ function Home() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {upcomingEvents.map((event) => (
-            <EventCard key={event.id} event={event} layout="vertical" />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((n) => (
+              <div
+                key={n}
+                className="h-80 animate-pulse rounded-2xl border border-primary/15 bg-surface"
+              />
+            ))}
+          </div>
+        ) : upcomingEvents.length > 0 ? (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {upcomingEvents.map((event) => (
+              <EventCard key={event.id} event={event} layout="vertical" />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-primary/30 bg-surface p-10 text-center">
+            <p className="font-heading text-base font-semibold text-dark">
+              Aktiv tədbir tapılmadı
+            </p>
+          </div>
+        )}
       </section>
     </div>
   )

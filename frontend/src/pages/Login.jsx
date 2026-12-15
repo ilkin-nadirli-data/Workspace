@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { CheckCircle2, AlertCircle, Info } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AlertCircle, Info } from 'lucide-react'
+import { useAuth } from '../context/useAuth'
 
 const initialForm = {
   email: '',
@@ -14,8 +15,14 @@ function isValidQuEmail(value) {
 function Login() {
   const [formData, setFormData] = useState(initialForm)
   const [errors, setErrors] = useState({})
-  const [loggedInEmail, setLoggedInEmail] = useState('')
+  const [serverError, setServerError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [forgotPasswordNotice, setForgotPasswordNotice] = useState(false)
+
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const redirectTo = location.state?.from || '/'
 
   const validate = (values) => {
     const nextErrors = {}
@@ -29,8 +36,6 @@ function Login() {
 
     if (!values.password) {
       nextErrors.password = 'Şifrə daxil edilməlidir.'
-    } else if (values.password.length < 6) {
-      nextErrors.password = 'Şifrə ən azı 6 simvoldan ibarət olmalıdır.'
     }
 
     return nextErrors
@@ -42,25 +47,36 @@ function Login() {
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: '' }))
     }
-    if (loggedInEmail) {
-      setLoggedInEmail('')
+    if (serverError) {
+      setServerError('')
     }
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    setServerError('')
     const validationErrors = validate(formData)
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
-      setLoggedInEmail('')
       return
     }
 
     setErrors({})
-    setForgotPasswordNotice(false)
-    setLoggedInEmail(formData.email.trim().toLowerCase())
-    setFormData(initialForm)
+    setSubmitting(true)
+    try {
+      await login({
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+      })
+      navigate(redirectTo, { replace: true })
+    } catch (err) {
+      setServerError(
+        err.message || 'E-poçt ünvanı və ya şifrə yanlışdır.'
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const inputClass = (hasError) =>
@@ -75,7 +91,7 @@ function Login() {
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
       <div className="mx-auto w-full max-w-[640px] rounded-2xl border border-primary/20 bg-white p-6 shadow-2xs sm:p-10">
-        {/* Header (UX Copywriting Page 11: "Hesaba daxil olun") */}
+        {/* Header */}
         <div>
           <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">
             Hesaba daxil olun
@@ -85,24 +101,22 @@ function Login() {
           </p>
         </div>
 
-        {/* Success Notification */}
-        {loggedInEmail && (
+        {/* Backend Error Banner */}
+        {serverError && (
           <div
-            role="status"
-            className="mt-6 flex items-start gap-3 rounded-xl border border-primary/35 bg-light/45 p-4 text-dark"
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
           >
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
             <div className="text-sm">
-              <p className="font-semibold">Hesaba daxil oldunuz</p>
-              <p className="mt-0.5 text-dark/80">
-                <span className="font-medium">{loggedInEmail}</span> hesabı ilə sistemə giriş təsdiqləndi.
-              </p>
+              <p className="font-semibold">Giriş tamamlanmadı</p>
+              <p className="mt-0.5 text-xs text-red-800">{serverError}</p>
             </div>
           </div>
         )}
 
-        {/* Two-Part Error Banner (UX Copywriting Section 6.2 & Section 8) */}
-        {hasValidationErrors && (
+        {/* Client Validation Error Banner */}
+        {hasValidationErrors && !serverError && (
           <div
             role="alert"
             className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
@@ -110,11 +124,9 @@ function Login() {
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
             <div className="text-sm">
               <p className="font-semibold">
-                {errors.email && !formData.email.trim()
-                  ? 'Məcburi xanalar doldurulmayıb'
-                  : errors.email
-                    ? 'E-poçt ünvanı düzgün deyil'
-                    : 'Məcburi xanalar doldurulmayıb'}
+                {errors.email && formData.email.trim()
+                  ? 'E-poçt ünvanı düzgün deyil'
+                  : 'Məcburi xanalar doldurulmayıb'}
               </p>
               <p className="mt-0.5 text-xs text-red-800">
                 Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri doldurun.
@@ -139,7 +151,7 @@ function Login() {
           </div>
         )}
 
-        {/* Form matching Figma (126:148) */}
+        {/* Form */}
         <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-5">
           <div>
             <label htmlFor="loginEmail" className="block text-sm font-medium text-dark">
@@ -189,9 +201,10 @@ function Login() {
           <div className="pt-2">
             <button
               type="submit"
-              className="inline-flex min-w-[200px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
+              disabled={submitting}
+              className="inline-flex min-w-[200px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
             >
-              Daxil ol
+              {submitting ? 'Daxil olunur...' : 'Daxil ol'}
             </button>
           </div>
         </form>

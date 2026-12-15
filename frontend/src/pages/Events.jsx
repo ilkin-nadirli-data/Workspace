@@ -1,18 +1,12 @@
-import { useMemo, useState } from 'react'
-import { Search, CalendarX2, X, RotateCcw } from 'lucide-react'
-import { categories, EVENT_CATEGORY_IDS, mockEvents, getCategoryName } from '../data/mockData'
+import { useEffect, useMemo, useState } from 'react'
+import { Search, CalendarX2, X, RotateCcw, AlertCircle } from 'lucide-react'
+import { categories, EVENT_CATEGORY_IDS } from '../data/mockData'
+import { getEvents } from '../services/api'
 import EventCard from '../components/EventCard'
 
 const INITIAL_VISIBLE_COUNT = 6
 
-const dateFilterOptions = [
-  'Bütün tarixlər',
-  'Bu gün',
-  'Bu həftə',
-  'Bu ay',
-]
-
-const formatFilterOptions = ['Hamısı', 'Əyani', 'Onlayn', 'Hibrid']
+const dateFilterOptions = ['Bütün tarixlər', 'Bu gün', 'Bu həftə', 'Bu ay']
 
 const sortOptions = [
   'Ən yaxın tarixə görə',
@@ -20,31 +14,32 @@ const sortOptions = [
   'Əlifba sırası ilə (A-Z)',
 ]
 
-// Non-visual filter metadata so format & date quick filters work interactively without fabricating card text
-const inferredFormatByCategory = {
-  hakatonlar: 'Hibrid',
-  competitions: 'Hibrid',
-  volunteering: 'Əyani',
-  workshops: 'Əyani',
-  clubs: 'Əyani',
-  conferences: 'Onlayn',
-  sports: 'Əyani',
-  culture: 'Əyani',
-}
+function matchesDateWindow(dateStr, selectedWindow) {
+  if (selectedWindow === 'Bütün tarixlər') return true
+  if (!dateStr) return false
 
-const inferredDateBucketById = {
-  1: 'Bu ay',
-  4: 'Bu ay',
-  5: 'Bu həftə',
-  9: 'Bu həftə',
-  10: 'Bu həftə',
-  11: 'Bu ay',
-  14: 'Bu həftə',
-  15: 'Bu ay',
-}
+  const parsed = new Date(dateStr.replace(' ', 'T'))
+  if (Number.isNaN(parsed.getTime())) return true
 
-function normalizeText(str = '') {
-  return str.toLocaleLowerCase('az').trim()
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+
+  if (selectedWindow === 'Bu gün') {
+    return parsed >= startOfToday && parsed < endOfToday
+  }
+  if (selectedWindow === 'Bu həftə') {
+    const weekAhead = new Date(startOfToday)
+    weekAhead.setDate(weekAhead.getDate() + 7)
+    return parsed >= startOfToday && parsed <= weekAhead
+  }
+  if (selectedWindow === 'Bu ay') {
+    return (
+      parsed.getFullYear() === now.getFullYear() &&
+      parsed.getMonth() === now.getMonth()
+    )
+  }
+  return true
 }
 
 function Events() {
@@ -54,98 +49,98 @@ function Events() {
   )
 
   const [inputValue, setInputValue] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('all')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('Bütün kateqoriyalar')
   const [selectedDate, setSelectedDate] = useState('Bütün tarixlər')
-  const [selectedFormat, setSelectedFormat] = useState('Hamısı')
   const [sortBy, setSortBy] = useState('Ən yaxın tarixə görə')
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT)
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault()
-    setSearchQuery(inputValue)
-    setVisibleCount(INITIAL_VISIBLE_COUNT)
+  const [events, setEvents] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoading(true)
+      setError('')
+      setDebouncedSearch(inputValue)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [inputValue])
+
+  useEffect(() => {
+    let active = true
+    const catParam =
+      selectedCategory === 'Bütün kateqoriyalar' ? '' : selectedCategory
+    getEvents(debouncedSearch, catParam)
+      .then((data) => {
+        if (!active) return
+        setEvents(Array.isArray(data) ? data : [])
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err.message || 'Tədbirləri yükləmək mümkün olmadı.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [debouncedSearch, selectedCategory, reloadTick])
+
+  const handleRetry = () => {
+    setLoading(true)
+    setError('')
+    setReloadTick((n) => n + 1)
   }
 
-  const handleInputChange = (e) => {
-    const val = e.target.value
-    setInputValue(val)
-    setSearchQuery(val)
+  const handleSearchSubmit = (e) => {
+    e.preventDefault()
+    setLoading(true)
+    setError('')
+    setDebouncedSearch(inputValue)
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
   const handleClearFilters = () => {
+    setLoading(true)
+    setError('')
     setInputValue('')
-    setSearchQuery('')
-    setSelectedCategory('all')
+    setDebouncedSearch('')
+    setSelectedCategory('Bütün kateqoriyalar')
     setSelectedDate('Bütün tarixlər')
-    setSelectedFormat('Hamısı')
     setSortBy('Ən yaxın tarixə görə')
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
   const filteredAndSortedEvents = useMemo(() => {
-    const query = normalizeText(searchQuery)
+    const dateFiltered = events.filter((ev) =>
+      matchesDateWindow(ev.date, selectedDate)
+    )
 
-    const filtered = mockEvents.filter((event) => {
-      if (selectedCategory !== 'all' && event.categoryId !== selectedCategory) {
-        return false
-      }
-
-      if (selectedFormat !== 'Hamısı') {
-        const eventFormat = event.format || inferredFormatByCategory[event.categoryId]
-        if (eventFormat !== selectedFormat) return false
-      }
-
-      if (selectedDate !== 'Bütün tarixlər') {
-        const bucket = inferredDateBucketById[event.id]
-        if (selectedDate === 'Bu gün') {
-          return false
-        }
-        if (selectedDate === 'Bu həftə' && bucket !== 'Bu həftə') {
-          return false
-        }
-        if (selectedDate === 'Bu ay' && bucket !== 'Bu həftə' && bucket !== 'Bu ay') {
-          return false
-        }
-      }
-
-      if (!query) return true
-
-      const categoryName = getCategoryName(event.categoryId)
-      const searchableParts = [
-        event.title,
-        event.description,
-        categoryName,
-        ...(Array.isArray(event.requiredSkills) ? event.requiredSkills : []),
-      ]
-
-      return searchableParts.some((part) => normalizeText(part).includes(query))
-    })
-
-    const sorted = [...filtered]
+    const sorted = [...dateFiltered]
     if (sortBy === 'Əlifba sırası ilə (A-Z)') {
       sorted.sort((a, b) => a.title.localeCompare(b.title, 'az'))
     } else if (sortBy === 'Ən yeni əlavə edilənlər') {
       sorted.sort((a, b) => b.id - a.id)
     } else {
-      sorted.sort((a, b) => a.id - b.id)
+      sorted.sort((a, b) => (a.date || '').localeCompare(b.date || ''))
     }
-
     return sorted
-  }, [searchQuery, selectedCategory, selectedDate, selectedFormat, sortBy])
+  }, [events, selectedDate, sortBy])
 
   const visibleEvents = filteredAndSortedEvents.slice(0, visibleCount)
   const hasMore = filteredAndSortedEvents.length > visibleCount
   const hasActiveFilters =
-    Boolean(searchQuery.trim()) ||
-    selectedCategory !== 'all' ||
-    selectedDate !== 'Bütün tarixlər' ||
-    selectedFormat !== 'Hamısı'
+    Boolean(inputValue.trim()) ||
+    selectedCategory !== 'Bütün kateqoriyalar' ||
+    selectedDate !== 'Bütün tarixlər'
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
-      {/* Page Header (UX Copywriting Section 2, Page 1) */}
+      {/* Page Header */}
       <div>
         <h1 className="font-heading text-3xl font-bold text-dark sm:text-4xl">
           Tədbirlər
@@ -155,9 +150,8 @@ function Events() {
         </p>
       </div>
 
-      {/* Search & Filter Panel (UX Copywriting Section 2, Pages 1-2 + Figma 86:10) */}
+      {/* Search & Filter Panel */}
       <div className="mt-7 rounded-2xl border border-primary/20 bg-surface p-4 sm:p-6">
-        {/* Search Row */}
         <form onSubmit={handleSearchSubmit}>
           <label
             htmlFor="event-search-input"
@@ -175,7 +169,10 @@ function Events() {
                 id="event-search-input"
                 type="text"
                 value={inputValue}
-                onChange={handleInputChange}
+                onChange={(e) => {
+                  setInputValue(e.target.value)
+                  setVisibleCount(INITIAL_VISIBLE_COUNT)
+                }}
                 placeholder="Tədbir adı, mövzu və ya açar söz daxil edin..."
                 className="w-full rounded-xl border border-primary/30 bg-white py-3 pr-10 pl-11 text-sm text-dark placeholder:text-dark/45 transition focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
               />
@@ -184,7 +181,7 @@ function Events() {
                   type="button"
                   onClick={() => {
                     setInputValue('')
-                    setSearchQuery('')
+                    setDebouncedSearch('')
                   }}
                   aria-label="Təmizlə"
                   className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-dark/55 transition-colors hover:bg-surface hover:text-dark"
@@ -203,8 +200,8 @@ function Events() {
           </div>
         </form>
 
-        {/* Dropdown Filters Row matching Figma ("Tarix", "Kateqoriya") + Copy Doc ("Məkan və format", "Sırala:", "Filtrləri təmizlə") */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Dropdown Filters Row */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {/* Tarix */}
           <div>
             <label htmlFor="event-date-filter" className="mb-1 block text-xs font-semibold text-dark/80">
@@ -239,40 +236,17 @@ function Events() {
               id="event-category-filter"
               value={selectedCategory}
               onChange={(e) => {
+                setLoading(true)
+                setError('')
                 setSelectedCategory(e.target.value)
                 setVisibleCount(INITIAL_VISIBLE_COUNT)
               }}
               className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             >
-              <option value="all">Bütün kateqoriyalar</option>
+              <option value="Bütün kateqoriyalar">Bütün kateqoriyalar</option>
               {eventCategories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
+                <option key={cat.id} value={cat.name}>
                   {cat.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Məkan və format */}
-          <div>
-            <label
-              htmlFor="event-format-filter"
-              className="mb-1 block text-xs font-semibold text-dark/80"
-            >
-              Məkan və format
-            </label>
-            <select
-              id="event-format-filter"
-              value={selectedFormat}
-              onChange={(e) => {
-                setSelectedFormat(e.target.value)
-                setVisibleCount(INITIAL_VISIBLE_COUNT)
-              }}
-              className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
-            >
-              {formatFilterOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
                 </option>
               ))}
             </select>
@@ -298,9 +272,11 @@ function Events() {
           </div>
         </div>
 
-        {/* Filter Footer Actions */}
+        {/* Filter Footer */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-primary/10 pt-3 text-xs text-dark/70">
-          <span>Aktiv tədbirlər: {filteredAndSortedEvents.length}</span>
+          <span>
+            {loading ? 'Yüklənir...' : `Aktiv tədbirlər: ${filteredAndSortedEvents.length}`}
+          </span>
           {hasActiveFilters && (
             <button
               type="button"
@@ -314,8 +290,34 @@ function Events() {
         </div>
       </div>
 
-      {/* Events 3-Column Grid (matching Figma 86:10) or Empty State (UX Copywriting Page 2) */}
-      {visibleEvents.length > 0 ? (
+      {/* Error State */}
+      {error && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-dark"
+          >
+            Yenidən yoxla
+          </button>
+        </div>
+      )}
+
+      {/* Loading / Grid / Empty State */}
+      {loading ? (
+        <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((n) => (
+            <div
+              key={n}
+              className="h-64 animate-pulse rounded-2xl border border-primary/15 bg-surface"
+            />
+          ))}
+        </div>
+      ) : visibleEvents.length > 0 ? (
         <>
           <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {visibleEvents.map((event) => (

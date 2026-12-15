@@ -16,52 +16,68 @@ import {
   Award,
   Music,
   Sparkles,
+  User,
   X,
-  CheckCircle2,
+  Copy,
+  Check,
+  Pencil,
+  Trash2,
   AlertCircle,
 } from 'lucide-react'
-import { getCategoryName } from '../data/mockData'
+import { categories, getCategoryName } from '../data/mockData'
+import { useAuth } from '../context/useAuth'
+import { deleteSkill, updateSkill } from '../services/api'
 
 const categoryIconMap = {
-  hakatonlar: Code2,
-  startup: Rocket,
-  research: FlaskConical,
-  competitions: Trophy,
-  volunteering: HeartHandshake,
-  internships: Briefcase,
-  engineering: Cpu,
-  education: BookOpen,
-  workshops: Palette,
-  clubs: Users,
-  conferences: Mic,
-  scholarships: GraduationCap,
-  international: Shield,
-  sports: Award,
-  culture: Music,
+  Hakatonlar: Code2,
+  'Startap layihələri': Rocket,
+  'Elmi tədqiqatlar': FlaskConical,
+  Müsabiqələr: Trophy,
+  Könüllülük: HeartHandshake,
+  'Təcrübə proqramları': Briefcase,
+  'Mühəndislik və texniki bacarıqlar': Cpu,
+  'Təhsil və pedaqogika': BookOpen,
+  'Təlimlər və workshoplar': Palette,
+  'Tələbə klubları': Users,
+  Konfranslar: Mic,
+  'Təqaüd proqramları': GraduationCap,
+  'Beynəlxalq proqramlar': Shield,
+  'İdman tədbirləri': Award,
+  'Mədəniyyət tədbirləri': Music,
 }
 
-const initialApplyForm = {
-  fullName: '',
-  email: '',
-  facultyMajor: '',
-  note: '',
-}
-
-function isValidQuEmail(value) {
-  return /^[^\s@]+@qu\.edu\.az$/i.test(value.trim())
-}
-
-function SkillCard({ skill, ...rest }) {
+function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   const item = skill || rest
-  const categoryName = item.category || getCategoryName(item.categoryId)
-  const CategoryIcon = categoryIconMap[item.categoryId] || Sparkles
-  const skillsList = Array.isArray(item.requiredSkills) ? item.requiredSkills : []
-  const actionLabel = item.buttonText || 'Müraciət et'
+  const { user } = useAuth()
 
-  const [activeModal, setActiveModal] = useState(null) // 'details' | 'apply' | null
-  const [applyForm, setApplyForm] = useState(initialApplyForm)
-  const [errors, setErrors] = useState({})
-  const [applied, setApplied] = useState(false)
+  const categoryName = item.category || getCategoryName(item.categoryId)
+  const CategoryIcon = categoryIconMap[categoryName] || Sparkles
+  const isOwner = Boolean(user && item.user_id && user.id === item.user_id)
+
+  const [activeModal, setActiveModal] = useState(null) // 'details' | 'edit' | 'confirmDelete' | null
+  const [copied, setCopied] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [actionError, setActionError] = useState('')
+
+  const [editForm, setEditForm] = useState({
+    title: item.title || '',
+    category: categoryName || categories[0]?.name || '',
+    description: item.description || '',
+    price: item.price || 'Razılaşma yolu ilə',
+    contact_info: item.contact_info || '',
+  })
+
+  const openEditModal = () => {
+    setEditForm({
+      title: item.title || '',
+      category: item.category || getCategoryName(item.categoryId) || categories[0]?.name || '',
+      description: item.description || '',
+      price: item.price || 'Razılaşma yolu ilə',
+      contact_info: item.contact_info || '',
+    })
+    setActionError('')
+    setActiveModal('edit')
+  }
 
   useEffect(() => {
     if (!activeModal) return
@@ -72,49 +88,62 @@ function SkillCard({ skill, ...rest }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeModal])
 
-  const handleApplyChange = (e) => {
-    const { name, value } = e.target
-    setApplyForm((prev) => ({ ...prev, [name]: value }))
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: '' }))
+  const handleCopyContact = async () => {
+    const textToCopy = item.contact_info || item.author?.email || ''
+    if (!textToCopy || !navigator?.clipboard) return
+    try {
+      await navigator.clipboard.writeText(textToCopy)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
     }
   }
 
-  const handleApplySubmit = (e) => {
+  const handleEditSubmit = async (e) => {
     e.preventDefault()
-    const nextErrors = {}
-
-    if (!applyForm.fullName.trim()) {
-      nextErrors.fullName = 'Ad və soyad daxil edilməlidir.'
-    }
-    if (!applyForm.email.trim()) {
-      nextErrors.email = 'E-poçt ünvanı daxil edilməlidir.'
-    } else if (!isValidQuEmail(applyForm.email)) {
-      nextErrors.email =
-        'Zəhmət olmasa etibarlı universitet e-poçt ünvanı daxil edin (məsələn: numune@qu.edu.az).'
-    }
-    if (!applyForm.facultyMajor.trim()) {
-      nextErrors.facultyMajor = 'Fakültə və ixtisas daxil edilməlidir.'
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors)
+    if (!editForm.title.trim() || !editForm.description.trim() || !editForm.contact_info.trim()) {
+      setActionError('Məcburi xanalar doldurulmalıdır.')
       return
     }
 
-    setErrors({})
-    setApplied(true)
+    setSubmitting(true)
+    setActionError('')
+    try {
+      const updated = await updateSkill(item.id, {
+        title: editForm.title.trim(),
+        category: editForm.category,
+        description: editForm.description.trim(),
+        price: editForm.price.trim() || 'Razılaşma yolu ilə',
+        contact_info: editForm.contact_info.trim(),
+      })
+      onUpdated?.(updated)
+      setActiveModal(null)
+    } catch (err) {
+      setActionError(err.message || 'Dəyişiklikləri yadda saxlamaq mümkün olmadı.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  const openApplyModal = () => {
-    setErrors({})
-    setActiveModal('apply')
+  const handleDeleteConfirm = async () => {
+    setSubmitting(true)
+    setActionError('')
+    try {
+      await deleteSkill(item.id)
+      setActiveModal(null)
+      onDeleted?.(item.id)
+    } catch (err) {
+      setActionError(err.message || 'Elanı silmək mümkün olmadı.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <>
       <article className="group flex h-full flex-col rounded-2xl border border-primary/25 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-md">
-        {/* Inset Gradient Banner matching Figma Wireframe */}
+        {/* Inset Gradient Banner matching Figma Wireframe (zero text overlap) */}
         <div className="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-dark via-primary to-primary-80">
           <div
             aria-hidden="true"
@@ -129,7 +158,7 @@ function SkillCard({ skill, ...rest }) {
           </div>
         </div>
 
-        {/* Card Content matching Figma vertical order: Başlıq -> Qısa təsvir -> Kateqoriya + Teqlər -> Düymələr */}
+        {/* Card Content */}
         <div className="flex flex-1 flex-col pt-4">
           <h3 className="line-clamp-2 font-heading text-lg leading-snug font-semibold text-dark">
             {item.title}
@@ -139,54 +168,76 @@ function SkillCard({ skill, ...rest }) {
             {item.description}
           </p>
 
-          {/* Category Badge matching Figma boxed pill */}
-          {categoryName && (
-            <div className="mt-3.5">
+          {/* Category & Price Badges */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            {categoryName && (
               <span className="inline-flex items-center rounded-lg border border-primary/35 bg-light/55 px-3 py-1 text-xs font-semibold text-dark">
                 {categoryName}
               </span>
-            </div>
-          )}
+            )}
+            {item.price && (
+              <span className="inline-flex items-center rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/20">
+                {item.price}
+              </span>
+            )}
+          </div>
 
-          {/* Required Skills Tags from mockData */}
-          {skillsList.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {skillsList.map((skillTag) => (
-                <span
-                  key={skillTag}
-                  className="inline-flex items-center rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/20"
-                >
-                  {skillTag}
-                </span>
-              ))}
+          {/* Author Metadata */}
+          {item.author && (
+            <div className="mt-4 border-t border-primary/10 pt-3 text-xs text-dark/75">
+              <div className="flex items-center gap-1.5 font-semibold text-dark">
+                <User className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="truncate">{item.author.full_name}</span>
+              </div>
+              {item.author.faculty && (
+                <p className="mt-0.5 truncate pl-5 text-dark/65">{item.author.faculty}</p>
+              )}
             </div>
           )}
 
           {/* Card Footer Actions */}
-          <div className="mt-auto flex items-center gap-2.5 pt-5">
+          <div className="mt-auto flex items-center gap-2 pt-4">
             <button
               type="button"
-              onClick={openApplyModal}
-              className={`flex-1 cursor-pointer rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
-                applied
-                  ? 'border border-primary/35 bg-light text-dark hover:bg-light/80'
-                  : 'bg-primary text-white hover:bg-dark'
-              }`}
-            >
-              {applied ? 'Müraciətiniz göndərildi' : actionLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveModal('details')}
-              className="cursor-pointer rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface sm:text-sm"
+              onClick={() => {
+                setActionError('')
+                setActiveModal('details')
+              }}
+              className="flex-1 cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-dark sm:text-sm"
             >
               Ətraflı bax
             </button>
+
+            {isOwner && (
+              <>
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  aria-label="Redaktə et"
+                  title="Redaktə et"
+                  className="cursor-pointer rounded-xl border border-primary/30 bg-white p-2.5 text-dark transition-colors hover:bg-surface"
+                >
+                  <Pencil className="h-4 w-4 text-primary" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionError('')
+                    setActiveModal('confirmDelete')
+                  }}
+                  aria-label="Sil"
+                  title="Sil"
+                  className="cursor-pointer rounded-xl border border-red-200 bg-white p-2.5 text-red-600 transition-colors hover:bg-red-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </article>
 
-      {/* Details Modal ("Ətraflı bax") */}
+      {/* Details & Contact Modal ("Ətraflı bax") */}
       {activeModal === 'details' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
@@ -201,11 +252,18 @@ function SkillCard({ skill, ...rest }) {
           >
             <div className="flex items-start justify-between gap-4 border-b border-primary/15 bg-surface px-6 py-4">
               <div>
-                {categoryName && (
-                  <span className="inline-block rounded-lg border border-primary/30 bg-light/65 px-3 py-0.5 text-xs font-semibold text-dark">
-                    {categoryName}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {categoryName && (
+                    <span className="inline-block rounded-lg border border-primary/30 bg-light/65 px-3 py-0.5 text-xs font-semibold text-dark">
+                      {categoryName}
+                    </span>
+                  )}
+                  {item.price && (
+                    <span className="inline-block rounded-md bg-white px-2.5 py-0.5 text-xs font-semibold text-primary ring-1 ring-primary/25">
+                      {item.price}
+                    </span>
+                  )}
+                </div>
                 <h3
                   id={`skill-detail-title-${item.id}`}
                   className="mt-2 font-heading text-xl font-bold text-dark"
@@ -226,38 +284,57 @@ function SkillCard({ skill, ...rest }) {
             <div className="space-y-4 p-6">
               <p className="text-sm leading-relaxed text-dark/85">{item.description}</p>
 
-              {skillsList.length > 0 && (
-                <div>
-                  <p className="text-xs font-semibold tracking-wide text-dark/70 uppercase">
-                    Tələb olunan bacarıqlar
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {skillsList.map((skillTag) => (
-                      <span
-                        key={skillTag}
-                        className="rounded-lg bg-surface px-3 py-1 text-xs font-semibold text-primary ring-1 ring-primary/25"
-                      >
-                        {skillTag}
-                      </span>
-                    ))}
+              <div className="rounded-xl border border-primary/20 bg-surface p-4 text-sm">
+                {item.author && (
+                  <div className="mb-3 border-b border-primary/10 pb-3">
+                    <p className="font-semibold text-dark">{item.author.full_name}</p>
+                    {item.author.faculty && (
+                      <p className="mt-0.5 text-xs text-dark/70">{item.author.faculty}</p>
+                    )}
                   </div>
+                )}
+
+                <p className="text-xs font-semibold text-dark/70">Əlaqə məlumatı</p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-primary">
+                    {item.contact_info || item.author?.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyContact}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-dark ring-1 ring-primary/25 transition-colors hover:bg-light/50"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-primary" />
+                        <span>Kopyalandı</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-primary" />
+                        <span>Kopyala</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-              )}
+              </div>
 
               <div className="flex items-center justify-end gap-3 border-t border-primary/10 pt-4">
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={openEditModal}
+                    className="cursor-pointer rounded-xl border border-primary/30 px-4 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-surface"
+                  >
+                    Redaktə et
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveModal(null)}
-                  className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-surface"
-                >
-                  Bağla
-                </button>
-                <button
-                  type="button"
-                  onClick={openApplyModal}
                   className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
                 >
-                  {actionLabel}
+                  Bağla
                 </button>
               </div>
             </div>
@@ -265,177 +342,155 @@ function SkillCard({ skill, ...rest }) {
         </div>
       )}
 
-      {/* Application Modal ("Layihəyə qoşul" / "Komandaya qoşul" / "Müraciət et") */}
-      {activeModal === 'apply' && (
+      {/* Owner Edit Modal ("Redaktə et") */}
+      {activeModal === 'edit' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
           onClick={() => setActiveModal(null)}
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`skill-apply-title-${item.id}`}
         >
           <div
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-primary/25 bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-primary/15 bg-surface px-6 py-4">
-              <div>
-                <h3
-                  id={`skill-apply-title-${item.id}`}
-                  className="font-heading text-lg font-bold text-dark sm:text-xl"
-                >
-                  {actionLabel}
-                </h3>
-                <p className="mt-0.5 text-xs text-dark/70">{item.title}</p>
-              </div>
+            <div className="flex items-center justify-between border-b border-primary/15 bg-surface px-6 py-4">
+              <h3 className="font-heading text-lg font-bold text-dark">Elanı redaktə et</h3>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
                 aria-label="Ləğv et"
-                className="cursor-pointer rounded-lg p-1.5 text-dark/65 transition-colors hover:bg-white hover:text-dark"
+                className="cursor-pointer rounded-lg p-1.5 text-dark/65 hover:bg-white hover:text-dark"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="p-6">
-              {applied ? (
-                <div className="space-y-5">
-                  <div
-                    role="status"
-                    className="flex items-start gap-3.5 rounded-xl border border-primary/30 bg-light/45 p-4 text-dark"
-                  >
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                    <div className="text-sm">
-                      <p className="font-semibold text-dark">Müraciətiniz göndərildi</p>
-                      <p className="mt-1 text-dark/80">
-                        Sorğunuz elan müəllifinə çatdırıldı. Cavab verildikdə bildiriş alacaqsınız.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveModal(null)}
-                    className="w-full cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-                  >
-                    Bağla
-                  </button>
+            <form onSubmit={handleEditSubmit} className="space-y-4 p-6">
+              {actionError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{actionError}</span>
                 </div>
-              ) : (
-                <form onSubmit={handleApplySubmit} noValidate className="space-y-4">
-                  <p className="text-xs text-dark/70">
-                    Ulduz (*) ilə işarələnmiş xanaların doldurulması məcburidir.
-                  </p>
-
-                  {Object.keys(errors).length > 0 && (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2.5 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-800"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                      <div>
-                        <p className="font-semibold">Məcburi xanalar doldurulmayıb</p>
-                        <p className="mt-0.5">
-                          Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri doldurun.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-sm font-medium text-dark">
-                      Ad və soyad *
-                    </label>
-                    <input
-                      type="text"
-                      name="fullName"
-                      value={applyForm.fullName}
-                      onChange={handleApplyChange}
-                      placeholder="Məsələn: Fatimə Məmmədova"
-                      className={`mt-1.5 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-dark placeholder:text-dark/40 focus:ring-2 focus:outline-none ${
-                        errors.fullName
-                          ? 'border-red-500 focus:ring-red-200'
-                          : 'border-primary/30 focus:border-primary focus:ring-primary/25'
-                      }`}
-                    />
-                    {errors.fullName && (
-                      <p className="mt-1 text-xs font-medium text-red-600">{errors.fullName}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-dark">
-                      E-poçt ünvanı *
-                    </label>
-                    <input
-                      type="email"
-                      name="email"
-                      value={applyForm.email}
-                      onChange={handleApplyChange}
-                      placeholder="numune@qu.edu.az"
-                      className={`mt-1.5 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-dark placeholder:text-dark/40 focus:ring-2 focus:outline-none ${
-                        errors.email
-                          ? 'border-red-500 focus:ring-red-200'
-                          : 'border-primary/30 focus:border-primary focus:ring-primary/25'
-                      }`}
-                    />
-                    {errors.email && (
-                      <p className="mt-1 text-xs font-medium text-red-600">{errors.email}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-dark">
-                      Fakültə və ixtisas *
-                    </label>
-                    <input
-                      type="text"
-                      name="facultyMajor"
-                      value={applyForm.facultyMajor}
-                      onChange={handleApplyChange}
-                      placeholder="Məsələn: İnformasiya texnologiyaları fakültəsi, Kompüter elmləri"
-                      className={`mt-1.5 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-dark placeholder:text-dark/40 focus:ring-2 focus:outline-none ${
-                        errors.facultyMajor
-                          ? 'border-red-500 focus:ring-red-200'
-                          : 'border-primary/30 focus:border-primary focus:ring-primary/25'
-                      }`}
-                    />
-                    {errors.facultyMajor && (
-                      <p className="mt-1 text-xs font-medium text-red-600">{errors.facultyMajor}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-dark">
-                      Əlavə qeyd (istəyə bağlı)
-                    </label>
-                    <textarea
-                      rows={3}
-                      name="note"
-                      value={applyForm.note}
-                      onChange={handleApplyChange}
-                      placeholder="Təcrübəniz, bacarıqlarınız və ya təşkilatçılara çatdırmaq istədiyiniz qeydləri yazın..."
-                      className="mt-1.5 block w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark placeholder:text-dark/40 focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal(null)}
-                      className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-surface"
-                    >
-                      Ləğv et
-                    </button>
-                    <button
-                      type="submit"
-                      className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-                    >
-                      Təsdiqlə
-                    </button>
-                  </div>
-                </form>
               )}
+
+              <div>
+                <label className="block text-sm font-medium text-dark">Elanın adı *</label>
+                <input
+                  type="text"
+                  value={editForm.title}
+                  onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-dark">Kateqoriya *</label>
+                  <select
+                    value={editForm.category}
+                    onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-dark">Qiymət / Şərt</label>
+                  <input
+                    type="text"
+                    value={editForm.price}
+                    onChange={(e) => setEditForm((p) => ({ ...p, price: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-dark">Təsvir *</label>
+                <textarea
+                  rows={4}
+                  value={editForm.description}
+                  onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-dark">Əlaqə məlumatı *</label>
+                <input
+                  type="text"
+                  value={editForm.contact_info}
+                  onChange={(e) => setEditForm((p) => ({ ...p, contact_info: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveModal(null)}
+                  className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark hover:bg-surface"
+                >
+                  Ləğv et
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark disabled:opacity-60"
+                >
+                  {submitting ? 'Yadda saxlanılır...' : 'Yadda saxla'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Owner Delete Confirmation Modal (UX Copywriting Section 6.3: "Əməliyyatı təsdiqləyirsiniz?") */}
+      {activeModal === 'confirmDelete' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setActiveModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-primary/25 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-heading text-lg font-bold text-dark">
+              Əməliyyatı təsdiqləyirsiniz?
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-dark/75">
+              Bu əməliyyatı yerinə yetirmək istədiyinizə əminsiniz? Silinmiş məlumatları bərpa etmək mümkün olmayacaq.
+            </p>
+
+            {actionError && (
+              <p className="mt-3 text-xs font-medium text-red-600">{actionError}</p>
+            )}
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark hover:bg-surface"
+              >
+                Ləğv et
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleDeleteConfirm}
+                className="cursor-pointer rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {submitting ? 'Silinir...' : 'Sil'}
+              </button>
             </div>
           </div>
         </div>

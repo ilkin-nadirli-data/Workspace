@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { CheckCircle2, AlertCircle } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { AlertCircle } from 'lucide-react'
+import { useAuth } from '../context/useAuth'
 
 const initialForm = {
   fullName: '',
@@ -17,7 +18,11 @@ function isValidQuEmail(value) {
 function Register() {
   const [formData, setFormData] = useState(initialForm)
   const [errors, setErrors] = useState({})
-  const [submittedUser, setSubmittedUser] = useState(null)
+  const [serverError, setServerError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  const { register } = useAuth()
+  const navigate = useNavigate()
 
   const validate = (values) => {
     const nextErrors = {}
@@ -57,27 +62,38 @@ function Register() {
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: '' }))
     }
-    if (submittedUser) {
-      setSubmittedUser(null)
+    if (serverError) {
+      setServerError('')
     }
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    setServerError('')
     const validationErrors = validate(formData)
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
-      setSubmittedUser(null)
       return
     }
 
     setErrors({})
-    setSubmittedUser({
-      fullName: formData.fullName.trim(),
-      email: formData.email.trim().toLowerCase(),
-    })
-    setFormData(initialForm)
+    setSubmitting(true)
+    try {
+      await register({
+        full_name: formData.fullName.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+        faculty: formData.facultyMajor.trim(),
+      })
+      navigate('/', { replace: true })
+    } catch (err) {
+      setServerError(
+        err.message || 'Qeydiyyat zamanı xəta baş verdi. Məlumatları yoxlayın.'
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const inputClass = (hasError) =>
@@ -92,7 +108,7 @@ function Register() {
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
       <div className="mx-auto w-full max-w-[640px] rounded-2xl border border-primary/20 bg-white p-6 shadow-2xs sm:p-10">
-        {/* Header (UX Copywriting Page 11: "Yeni hesab yaradın") */}
+        {/* Header */}
         <div>
           <h1 className="font-heading text-2xl font-bold text-dark sm:text-3xl">
             Yeni hesab yaradın
@@ -102,24 +118,22 @@ function Register() {
           </p>
         </div>
 
-        {/* Success Notification (UX Copywriting Page 8 Section 6.1) */}
-        {submittedUser && (
+        {/* Backend Error Banner */}
+        {serverError && (
           <div
-            role="status"
-            className="mt-6 flex items-start gap-3 rounded-xl border border-primary/35 bg-light/45 p-4 text-dark"
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
           >
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
             <div className="text-sm">
-              <p className="font-semibold">Qeydiyyat uğurla tamamlandı</p>
-              <p className="mt-0.5 text-dark/80">
-                <span className="font-medium">{submittedUser.fullName}</span> ({submittedUser.email}) üçün yeni hesab yaradıldı. İndi hesabınıza daxil ola bilərsiniz.
-              </p>
+              <p className="font-semibold">Qeydiyyat tamamlanmadı</p>
+              <p className="mt-0.5 text-xs text-red-800">{serverError}</p>
             </div>
           </div>
         )}
 
-        {/* Error Summary Banner (UX Copywriting Page 9 Section 6.2) */}
-        {hasValidationErrors && (
+        {/* Client Error Summary Banner */}
+        {hasValidationErrors && !serverError && (
           <div
             role="alert"
             className="mt-6 flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"
@@ -138,7 +152,7 @@ function Register() {
           </div>
         )}
 
-        {/* Registration Form matching Figma (126:108) */}
+        {/* Registration Form */}
         <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-5">
           {/* Ad və soyad */}
           <div>
@@ -240,9 +254,10 @@ function Register() {
           <div className="pt-2">
             <button
               type="submit"
-              className="inline-flex min-w-[220px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
+              disabled={submitting}
+              className="inline-flex min-w-[220px] cursor-pointer items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
             >
-              Qeydiyyatdan keç
+              {submitting ? 'Qeydiyyat aparılır...' : 'Qeydiyyatdan keç'}
             </button>
           </div>
         </form>
