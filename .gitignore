@@ -10,6 +10,9 @@ backend/.venv/
 venv/
 ENV/
 .env
+backend/.env
+!.env.example
+!backend/.env.example
 
 # Frontend
 frontend/node_modules/

@@ -16,8 +16,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="UniGroup / Bridge — Qarabağ Universiteti Tələbə Platforması API",
-    description="Qarabağ Universiteti tələbələri üçün bacarıq, layihə və tədbir platformasının FastAPI backend xidməti.",
+    title="FİFSSPACE — Qarabağ Universiteti Tələbə Platforması API",
+    description="FİFSSPACE — Qarabağ Universiteti tələbələri üçün bacarıq, layihə və tədbir platformasının FastAPI backend xidməti.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -42,6 +42,6 @@ app.include_router(events.router)
 def health_check():
     return {
         "status": "ok",
-        "service": "UniGroup / Bridge API",
+        "service": "FİFSSPACE API",
         "docs": "/docs",
     }

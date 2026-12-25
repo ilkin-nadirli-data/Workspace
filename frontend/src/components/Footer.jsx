@@ -18,9 +18,9 @@ function Footer() {
             className="inline-flex items-center gap-2.5 font-heading text-xl font-bold tracking-tight text-white transition-opacity hover:opacity-90"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-light font-heading text-sm font-bold text-dark">
-              UG
+              FS
             </span>
-            <span>UniGroup</span>
+            <span>FİFSSPACE</span>
           </Link>
 
           {/* Dot-separated Quick Navigation Links matching Figma */}
@@ -46,7 +46,7 @@ function Footer() {
         </div>
 
         <div className="mt-7 border-t border-white/10 pt-6 text-sm text-white/70">
-          <p>© 2026 Qarabağ Universiteti Tələbə Platforması</p>
+          <p>© 2026 FİFSSPACE — Qarabağ Universiteti Tələbə Platforması</p>
         </div>
       </div>
     </footer>

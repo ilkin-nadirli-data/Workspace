@@ -3,48 +3,50 @@ import {
   Code2,
   Rocket,
   FlaskConical,
-  Trophy,
-  HeartHandshake,
   Briefcase,
   Cpu,
   BookOpen,
   Palette,
-  Users,
-  Mic,
   GraduationCap,
   Shield,
-  Award,
-  Music,
+  FileSpreadsheet,
+  Languages,
   Sparkles,
   User,
+  MapPin,
+  Clock,
   X,
   Copy,
   Check,
   Pencil,
   Trash2,
   AlertCircle,
+  CheckCircle2,
 } from 'lucide-react'
-import { categories, getCategoryName } from '../data/mockData'
+import {
+  allSkillFilterCategories,
+  getCategoryName,
+  uiMessages,
+} from '../data/mockData'
 import { useAuth } from '../context/useAuth'
 import { deleteSkill, updateSkill } from '../services/api'
 
 const categoryIconMap = {
-  Hakatonlar: Code2,
+  Dizayn: Palette,
+  'MS Office': FileSpreadsheet,
+  Tərcümə: Languages,
+  Proqramlaşdırma: Code2,
+  'Dərs / Repetitorluq': BookOpen,
   'Startap layihələri': Rocket,
   'Elmi tədqiqatlar': FlaskConical,
-  Müsabiqələr: Trophy,
-  Könüllülük: HeartHandshake,
   'Təcrübə proqramları': Briefcase,
   'Mühəndislik və texniki bacarıqlar': Cpu,
   'Təhsil və pedaqogika': BookOpen,
-  'Təlimlər və workshoplar': Palette,
-  'Tələbə klubları': Users,
-  Konfranslar: Mic,
   'Təqaüd proqramları': GraduationCap,
   'Beynəlxalq proqramlar': Shield,
-  'İdman tədbirləri': Award,
-  'Mədəniyyət tədbirləri': Music,
 }
+
+const workFormatOptions = ['Əyani', 'Onlayn', 'Hibrid']
 
 function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   const item = skill || rest
@@ -54,30 +56,34 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   const CategoryIcon = categoryIconMap[categoryName] || Sparkles
   const isOwner = Boolean(user && item.user_id && user.id === item.user_id)
 
-  const [activeModal, setActiveModal] = useState(null) // 'details' | 'edit' | 'confirmDelete' | null
+  const requiredSkills = Array.isArray(item.required_skills)
+    ? item.required_skills
+    : Array.isArray(item.requiredSkills)
+      ? item.requiredSkills
+      : []
+  const workFormat = item.work_format || item.workFormat || ''
+  const locationText = item.location || ''
+  const commitmentText = item.commitment || ''
+  const buttonLabel = item.button_text || item.buttonText || 'Müraciət et'
+
+  const [activeModal, setActiveModal] = useState(null) // 'details' | 'apply' | 'edit' | 'saved' | 'confirmDelete' | null
   const [copied, setCopied] = useState(false)
+  const [applied, setApplied] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [applyNote, setApplyNote] = useState('')
 
   const [editForm, setEditForm] = useState({
     title: item.title || '',
-    category: categoryName || categories[0]?.name || '',
+    category: categoryName || allSkillFilterCategories[0]?.name || '',
     description: item.description || '',
+    required_skills: requiredSkills.join(', '),
+    work_format: workFormat || 'Hibrid',
+    location: locationText || 'Qarabağ Universiteti, Xankəndi',
+    commitment: commitmentText || '',
     price: item.price || 'Razılaşma yolu ilə',
     contact_info: item.contact_info || '',
   })
-
-  const openEditModal = () => {
-    setEditForm({
-      title: item.title || '',
-      category: item.category || getCategoryName(item.categoryId) || categories[0]?.name || '',
-      description: item.description || '',
-      price: item.price || 'Razılaşma yolu ilə',
-      contact_info: item.contact_info || '',
-    })
-    setActionError('')
-    setActiveModal('edit')
-  }
 
   useEffect(() => {
     if (!activeModal) return
@@ -87,6 +93,26 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeModal])
+
+  const openEditModal = () => {
+    setEditForm({
+      title: item.title || '',
+      category:
+        item.category ||
+        getCategoryName(item.categoryId) ||
+        allSkillFilterCategories[0]?.name ||
+        '',
+      description: item.description || '',
+      required_skills: requiredSkills.join(', '),
+      work_format: workFormat || 'Hibrid',
+      location: locationText || 'Qarabağ Universiteti, Xankəndi',
+      commitment: commitmentText || '',
+      price: item.price || 'Razılaşma yolu ilə',
+      contact_info: item.contact_info || '',
+    })
+    setActionError('')
+    setActiveModal('edit')
+  }
 
   const handleCopyContact = async () => {
     const textToCopy = item.contact_info || item.author?.email || ''
@@ -100,27 +126,45 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
     }
   }
 
+  const handleApplySubmit = (e) => {
+    e.preventDefault()
+    setApplied(true)
+  }
+
   const handleEditSubmit = async (e) => {
     e.preventDefault()
-    if (!editForm.title.trim() || !editForm.description.trim() || !editForm.contact_info.trim()) {
-      setActionError('Məcburi xanalar doldurulmalıdır.')
+    if (
+      !editForm.title.trim() ||
+      !editForm.description.trim() ||
+      !editForm.contact_info.trim()
+    ) {
+      setActionError(uiMessages.error.required_fields.message)
       return
     }
 
     setSubmitting(true)
     setActionError('')
     try {
+      const parsedSkills = editForm.required_skills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+
       const updated = await updateSkill(item.id, {
         title: editForm.title.trim(),
         category: editForm.category,
         description: editForm.description.trim(),
+        required_skills: parsedSkills,
+        work_format: editForm.work_format,
+        location: editForm.location.trim() || null,
+        commitment: editForm.commitment.trim() || null,
         price: editForm.price.trim() || 'Razılaşma yolu ilə',
         contact_info: editForm.contact_info.trim(),
       })
       onUpdated?.(updated)
-      setActiveModal(null)
+      setActiveModal('saved')
     } catch (err) {
-      setActionError(err.message || 'Dəyişiklikləri yadda saxlamaq mümkün olmadı.')
+      setActionError(err.message || uiMessages.error.submission.message)
     } finally {
       setSubmitting(false)
     }
@@ -134,7 +178,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
       setActiveModal(null)
       onDeleted?.(item.id)
     } catch (err) {
-      setActionError(err.message || 'Elanı silmək mümkün olmadı.')
+      setActionError(err.message || uiMessages.error.submission.message)
     } finally {
       setSubmitting(false)
     }
@@ -143,7 +187,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   return (
     <>
       <article className="group flex h-full flex-col rounded-2xl border border-primary/25 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-md">
-        {/* Inset Gradient Banner matching Figma Wireframe (zero text overlap) */}
+        {/* Inset Gradient Banner (zero text overlap) */}
         <div className="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-dark via-primary to-primary-80">
           <div
             aria-hidden="true"
@@ -160,7 +204,21 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
 
         {/* Card Content */}
         <div className="flex flex-1 flex-col pt-4">
-          <h3 className="line-clamp-2 font-heading text-lg leading-snug font-semibold text-dark">
+          {/* Category + Work Format Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {categoryName && (
+              <span className="inline-flex items-center rounded-lg border border-primary/35 bg-light/55 px-3 py-1 text-xs font-semibold text-dark">
+                {categoryName}
+              </span>
+            )}
+            {workFormat && (
+              <span className="inline-flex items-center rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/20">
+                {workFormat}
+              </span>
+            )}
+          </div>
+
+          <h3 className="mt-2.5 line-clamp-2 font-heading text-lg leading-snug font-semibold text-dark">
             {item.title}
           </h3>
 
@@ -168,32 +226,41 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             {item.description}
           </p>
 
-          {/* Category & Price Badges */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            {categoryName && (
-              <span className="inline-flex items-center rounded-lg border border-primary/35 bg-light/55 px-3 py-1 text-xs font-semibold text-dark">
-                {categoryName}
-              </span>
-            )}
-            {item.price && (
-              <span className="inline-flex items-center rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/20">
-                {item.price}
-              </span>
-            )}
-          </div>
+          {/* Required Skills Tags */}
+          {requiredSkills.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {requiredSkills.slice(0, 4).map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-dark/80 ring-1 ring-primary/15"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
 
-          {/* Author Metadata */}
-          {item.author && (
-            <div className="mt-4 border-t border-primary/10 pt-3 text-xs text-dark/75">
+          {/* Metadata: Location, Commitment, Author */}
+          <div className="mt-3.5 space-y-1 border-t border-primary/10 pt-3 text-xs text-dark/70">
+            {locationText && (
+              <div className="flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="truncate">{locationText}</span>
+              </div>
+            )}
+            {commitmentText && (
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="truncate">{commitmentText}</span>
+              </div>
+            )}
+            {item.author && (
               <div className="flex items-center gap-1.5 font-semibold text-dark">
                 <User className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span className="truncate">{item.author.full_name}</span>
               </div>
-              {item.author.faculty && (
-                <p className="mt-0.5 truncate pl-5 text-dark/65">{item.author.faculty}</p>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Card Footer Actions */}
           <div className="mt-auto flex items-center gap-2 pt-4">
@@ -201,9 +268,24 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
               type="button"
               onClick={() => {
                 setActionError('')
+                setActiveModal('apply')
+              }}
+              className={`flex-1 cursor-pointer rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+                applied
+                  ? 'border border-primary/35 bg-light text-dark hover:bg-light/80'
+                  : 'bg-primary text-white hover:bg-dark'
+              }`}
+            >
+              {applied ? uiMessages.success.application_sent.title : buttonLabel}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActionError('')
                 setActiveModal('details')
               }}
-              className="flex-1 cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-dark sm:text-sm"
+              className="cursor-pointer rounded-xl border border-primary/30 bg-white px-3 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface sm:text-sm"
             >
               Ətraflı bax
             </button>
@@ -237,7 +319,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
         </div>
       </article>
 
-      {/* Details & Contact Modal ("Ətraflı bax") */}
+      {/* Details Modal ("Ətraflı bax") */}
       {activeModal === 'details' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
@@ -247,7 +329,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
           aria-labelledby={`skill-detail-title-${item.id}`}
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-primary/25 bg-white shadow-xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-primary/25 bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-primary/15 bg-surface px-6 py-4">
@@ -258,8 +340,13 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                       {categoryName}
                     </span>
                   )}
-                  {item.price && (
+                  {workFormat && (
                     <span className="inline-block rounded-md bg-white px-2.5 py-0.5 text-xs font-semibold text-primary ring-1 ring-primary/25">
+                      {workFormat}
+                    </span>
+                  )}
+                  {item.price && (
+                    <span className="inline-block rounded-md bg-white px-2.5 py-0.5 text-xs font-medium text-dark/80 ring-1 ring-primary/20">
                       {item.price}
                     </span>
                   )}
@@ -284,9 +371,43 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             <div className="space-y-4 p-6">
               <p className="text-sm leading-relaxed text-dark/85">{item.description}</p>
 
-              <div className="rounded-xl border border-primary/20 bg-surface p-4 text-sm">
+              {requiredSkills.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-dark/70 uppercase">
+                    Tələb olunan bacarıqlar
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {requiredSkills.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-lg bg-surface px-3 py-1 text-xs font-semibold text-primary ring-1 ring-primary/25"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2 rounded-xl border border-primary/20 bg-surface p-4 text-sm">
+                {locationText && (
+                  <div className="flex items-center gap-2 text-xs text-dark/80">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    <span>
+                      <strong className="text-dark">Məkan:</strong> {locationText}
+                    </span>
+                  </div>
+                )}
+                {commitmentText && (
+                  <div className="flex items-center gap-2 text-xs text-dark/80">
+                    <Clock className="h-4 w-4 text-primary" />
+                    <span>
+                      <strong className="text-dark">Vaxt bölgüsü:</strong> {commitmentText}
+                    </span>
+                  </div>
+                )}
                 {item.author && (
-                  <div className="mb-3 border-b border-primary/10 pb-3">
+                  <div className="border-t border-primary/10 pt-2">
                     <p className="font-semibold text-dark">{item.author.full_name}</p>
                     {item.author.faculty && (
                       <p className="mt-0.5 text-xs text-dark/70">{item.author.faculty}</p>
@@ -294,28 +415,30 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                   </div>
                 )}
 
-                <p className="text-xs font-semibold text-dark/70">Əlaqə məlumatı</p>
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-primary">
-                    {item.contact_info || item.author?.email}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyContact}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-dark ring-1 ring-primary/25 transition-colors hover:bg-light/50"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-primary" />
-                        <span>Kopyalandı</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5 text-primary" />
-                        <span>Kopyala</span>
-                      </>
-                    )}
-                  </button>
+                <div className="border-t border-primary/10 pt-2">
+                  <p className="text-xs font-semibold text-dark/70">Əlaqə məlumatı</p>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-primary">
+                      {item.contact_info || item.author?.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyContact}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-dark ring-1 ring-primary/25 transition-colors hover:bg-light/50"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-primary" />
+                          <span>Kopyalandı</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-primary" />
+                          <span>Kopyala</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -331,13 +454,162 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                 )}
                 <button
                   type="button"
-                  onClick={() => setActiveModal(null)}
+                  onClick={() => setActiveModal('apply')}
                   className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
                 >
-                  Bağla
+                  {buttonLabel}
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Application / Contact Modal ("Müraciət et" / "Komandaya qoşul" / "Layihəyə qoşul") */}
+      {activeModal === 'apply' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setActiveModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-primary/25 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-primary/15 bg-surface px-6 py-4">
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  {buttonLabel}
+                </h3>
+                <p className="mt-0.5 text-xs text-dark/70">{item.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="Bağla"
+                className="cursor-pointer rounded-lg p-1.5 text-dark/65 hover:bg-white hover:text-dark"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6">
+              {applied ? (
+                <div className="space-y-4">
+                  <div
+                    role="status"
+                    className="flex items-start gap-3.5 rounded-xl border border-primary/35 bg-light/45 p-4 text-dark"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                    <div className="text-sm">
+                      <p className="font-semibold text-dark">
+                        {uiMessages.success.application_sent.title}
+                      </p>
+                      <p className="mt-1 text-dark/80">
+                        {uiMessages.success.application_sent.message}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-primary/15 bg-surface p-3.5 text-xs text-dark/80">
+                    <span className="font-semibold text-dark">Birbaşa əlaqə: </span>
+                    <span className="font-medium text-primary">
+                      {item.contact_info || item.author?.email}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal(null)}
+                    className="w-full cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+                  >
+                    Bağla
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleApplySubmit} className="space-y-4">
+                  <div className="rounded-xl border border-primary/15 bg-surface p-3.5 text-xs text-dark/80">
+                    <p className="font-semibold text-dark">Elan müəllifi ilə əlaqə:</p>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-primary">
+                        {item.contact_info || item.author?.email}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyContact}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-dark ring-1 ring-primary/25 hover:bg-light/50"
+                      >
+                        {copied ? 'Kopyalandı' : 'Kopyala'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-dark">
+                      Qısa müraciət qeydiniz (istəyə bağlı)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={applyNote}
+                      onChange={(e) => setApplyNote(e.target.value)}
+                      placeholder="Təcrübəniz, bacarıqlarınız və əməkdaşlıq marağınız barədə qısa qeyd yazın..."
+                      className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark placeholder:text-dark/40 focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark hover:bg-surface"
+                    >
+                      Ləğv et
+                    </button>
+                    <button
+                      type="submit"
+                      className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+                    >
+                      Təsdiqlə
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Confirmation Modal (uiMessages.success.saved) */}
+      {activeModal === 'saved' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setActiveModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-primary/25 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-primary" />
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  {uiMessages.success.saved.title}
+                </h3>
+                <p className="mt-1.5 text-sm text-dark/75">
+                  {uiMessages.success.saved.message}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveModal(null)}
+              className="mt-5 w-full cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+            >
+              Bağla
+            </button>
           </div>
         </div>
       )}
@@ -392,7 +664,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                     onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
                     className="mt-1.5 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
                   >
-                    {categories.map((cat) => (
+                    {allSkillFilterCategories.map((cat) => (
                       <option key={cat.id} value={cat.name}>
                         {cat.name}
                       </option>
@@ -401,20 +673,27 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-dark">Qiymət / Şərt</label>
-                  <input
-                    type="text"
-                    value={editForm.price}
-                    onChange={(e) => setEditForm((p) => ({ ...p, price: e.target.value }))}
-                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
-                  />
+                  <label className="block text-sm font-medium text-dark">İş formatı</label>
+                  <select
+                    value={editForm.work_format}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, work_format: e.target.value }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  >
+                    {workFormatOptions.map((fmt) => (
+                      <option key={fmt} value={fmt}>
+                        {fmt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-dark">Təsvir *</label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={editForm.description}
                   onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
@@ -422,13 +701,64 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-dark">Əlaqə məlumatı *</label>
+                <label className="block text-sm font-medium text-dark">
+                  Tələb olunan bacarıqlar (vergüllə)
+                </label>
                 <input
                   type="text"
-                  value={editForm.contact_info}
-                  onChange={(e) => setEditForm((p) => ({ ...p, contact_info: e.target.value }))}
+                  value={editForm.required_skills}
+                  onChange={(e) =>
+                    setEditForm((p) => ({ ...p, required_skills: e.target.value }))
+                  }
                   className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-dark">Məkan</label>
+                  <input
+                    type="text"
+                    value={editForm.location}
+                    onChange={(e) => setEditForm((p) => ({ ...p, location: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-dark">Vaxt bölgüsü</label>
+                  <input
+                    type="text"
+                    value={editForm.commitment}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, commitment: e.target.value }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-dark">Şərt / Ödəniş</label>
+                  <input
+                    type="text"
+                    value={editForm.price}
+                    onChange={(e) => setEditForm((p) => ({ ...p, price: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-dark">Əlaqə məlumatı *</label>
+                  <input
+                    type="text"
+                    value={editForm.contact_info}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, contact_info: e.target.value }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -452,7 +782,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
         </div>
       )}
 
-      {/* Owner Delete Confirmation Modal (UX Copywriting Section 6.3: "Əməliyyatı təsdiqləyirsiniz?") */}
+      {/* Owner Delete Confirmation Modal */}
       {activeModal === 'confirmDelete' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"

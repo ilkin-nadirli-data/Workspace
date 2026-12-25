@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AlertCircle, Info } from 'lucide-react'
+import { uiMessages } from '../data/mockData'
 import { useAuth } from '../context/useAuth'
 
 const initialForm = {
@@ -97,7 +98,7 @@ function Login() {
             Hesaba daxil olun
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-dark/75">
-            Platforma imkanlarından istifadə etmək üçün universitet e-poçtu və ya hesab məlumatlarınızla daxil olun.
+            FİFSSPACE platformasının imkanlarından istifadə etmək üçün universitet e-poçtu və ya hesab məlumatlarınızla daxil olun.
           </p>
         </div>
 
@@ -125,11 +126,11 @@ function Login() {
             <div className="text-sm">
               <p className="font-semibold">
                 {errors.email && formData.email.trim()
-                  ? 'E-poçt ünvanı düzgün deyil'
-                  : 'Məcburi xanalar doldurulmayıb'}
+                  ? uiMessages.error.invalid_email.title
+                  : uiMessages.error.required_fields.title}
               </p>
               <p className="mt-0.5 text-xs text-red-800">
-                Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri doldurun.
+                {uiMessages.error.required_fields.message}
               </p>
             </div>
           </div>

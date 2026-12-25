@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, PlusCircle, Code2, Rocket, Cpu, Layers, AlertCircle } from 'lucide-react'
-import { categories } from '../data/mockData'
+import {
+  allSkillFilterCategories,
+  eventCategories,
+  skillCategories,
+  uiMessages,
+} from '../data/mockData'
 import { getEvents, getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 import EventCard from '../components/EventCard'
 
-const featuredCategories = categories.slice(0, 6)
 const heroIcons = [Rocket, Code2, Cpu]
 
 function Home() {
@@ -26,7 +30,7 @@ function Home() {
       })
       .catch((err) => {
         if (!active) return
-        setError(err.message || 'Məlumatları yükləmək mümkün olmadı.')
+        setError(err.message || uiMessages.error.network.message)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -53,6 +57,8 @@ function Home() {
   const latestSkills = skills.slice(0, 3)
   const upcomingEvents = events.slice(0, 3)
   const heroHighlights = [...skills.slice(0, 2), ...events.slice(0, 1)]
+  const totalCategoryCount =
+    allSkillFilterCategories.length + eventCategories.length
 
   return (
     <div className="space-y-16 pb-16">
@@ -63,7 +69,7 @@ function Home() {
           <div>
             <span className="inline-flex items-center gap-2 rounded-lg border border-primary/25 bg-light/60 px-3.5 py-1.5 text-xs font-semibold text-dark">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              <span>UniGroup — Qarabağ Universiteti</span>
+              <span>FİFSSPACE — Qarabağ Universiteti</span>
             </span>
 
             <h1 className="mt-5 font-heading text-3xl leading-tight font-bold text-dark sm:text-4xl lg:text-[42px]">
@@ -98,15 +104,17 @@ function Home() {
             <div className="flex items-center justify-between border-b border-white/12 pb-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-light font-heading text-sm font-bold text-dark">
-                  UG
+                  FS
                 </span>
                 <div>
-                  <p className="font-heading text-sm font-semibold text-white">UniGroup Platforması</p>
+                  <p className="font-heading text-sm font-semibold text-white">
+                    FİFSSPACE Platforması
+                  </p>
                   <p className="text-xs text-white/65">Canlı universitet icması</p>
                 </div>
               </div>
               <span className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-light">
-                {loading ? '...' : `${skills.length + events.length} elan`}
+                {loading ? '...' : `${skills.length + events.length} aktiv elan`}
               </span>
             </div>
 
@@ -122,8 +130,8 @@ function Home() {
                 heroHighlights.map((entry, idx) => {
                   const IconComp = heroIcons[idx] || Code2
                   const subtitle = entry.author
-                    ? `${entry.category} · ${entry.author.full_name}`
-                    : `${entry.category} · ${entry.location || ''}`
+                    ? `${entry.category} · ${entry.work_format || entry.author.full_name}`
+                    : `${entry.category} · ${entry.date || entry.location || ''}`
                   return (
                     <div
                       key={`${entry.category}-${entry.id}`}
@@ -133,7 +141,9 @@ function Home() {
                         <IconComp className="h-5 w-5" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-white">{entry.title}</p>
+                        <p className="truncate text-sm font-semibold text-white">
+                          {entry.title}
+                        </p>
                         <p className="truncate text-xs text-white/70">{subtitle}</p>
                       </div>
                     </div>
@@ -154,7 +164,9 @@ function Home() {
                 <p className="text-[11px] text-white/70">Bacarıq elanı</p>
               </div>
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
-                <p className="font-heading text-lg font-bold text-light">{categories.length}</p>
+                <p className="font-heading text-lg font-bold text-light">
+                  {totalCategoryCount}
+                </p>
                 <p className="text-[11px] text-white/70">Kateqoriya</p>
               </div>
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
@@ -168,7 +180,7 @@ function Home() {
         </div>
       </section>
 
-      {/* Error Banner if API unreachable */}
+      {/* Error Banner */}
       {error && (
         <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
@@ -187,29 +199,60 @@ function Home() {
         </section>
       )}
 
-      {/* Categories Quick Navigation */}
+      {/* Separated Categories Quick Navigation */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-heading text-lg font-semibold text-dark sm:text-xl">
-            Kateqoriyalar üzrə keçid
-          </h2>
-          <Link
-            to="/skills"
-            className="text-sm font-semibold text-primary transition-colors hover:text-dark"
-          >
-            Bütün elanlar →
-          </Link>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2.5">
-          {featuredCategories.map((cat) => (
-            <Link
-              key={cat.id}
-              to={`/skills?category=${encodeURIComponent(cat.name)}`}
-              className="rounded-xl border border-primary/25 bg-surface px-4 py-2 text-sm font-medium text-dark transition-colors hover:border-primary hover:bg-light/55"
-            >
-              {cat.name}
-            </Link>
-          ))}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Skill Categories */}
+          <div className="rounded-2xl border border-primary/15 bg-surface p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-heading text-base font-semibold text-dark sm:text-lg">
+                Bacarıq kateqoriyaları
+              </h2>
+              <Link
+                to="/skills"
+                className="text-xs font-semibold text-primary hover:text-dark"
+              >
+                Bütün elanlar →
+              </Link>
+            </div>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {skillCategories.map((cat) => (
+                <Link
+                  key={cat.id}
+                  to={`/skills?category=${encodeURIComponent(cat.name)}`}
+                  className="rounded-xl border border-primary/25 bg-white px-3.5 py-2 text-xs font-semibold text-dark transition-colors hover:border-primary hover:bg-light/55 sm:text-sm"
+                >
+                  {cat.name}
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          {/* Event Categories */}
+          <div className="rounded-2xl border border-primary/15 bg-surface p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-heading text-base font-semibold text-dark sm:text-lg">
+                Tədbir növləri
+              </h2>
+              <Link
+                to="/events"
+                className="text-xs font-semibold text-primary hover:text-dark"
+              >
+                Bütün tədbirlər →
+              </Link>
+            </div>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {eventCategories.slice(0, 6).map((cat) => (
+                <Link
+                  key={cat.id}
+                  to={`/events?category=${encodeURIComponent(cat.name)}`}
+                  className="rounded-xl border border-primary/25 bg-white px-3.5 py-2 text-xs font-semibold text-dark transition-colors hover:border-primary hover:bg-light/55 sm:text-sm"
+                >
+                  {cat.name}
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -258,9 +301,6 @@ function Home() {
             <p className="font-heading text-base font-semibold text-dark">
               Hələ elan yerləşdirilməyib
             </p>
-            <p className="mt-1 text-sm text-dark/70">
-              İlk bacarıq və ya layihə elanını siz yaradın.
-            </p>
           </div>
         )}
       </section>
@@ -273,7 +313,7 @@ function Home() {
               Yaxınlaşan tədbirlər
             </h2>
             <p className="mt-1 text-sm text-dark/70">
-              Universitet daxilində və tələbə icmalarında keçirilən hakaton, seminar, təlim və görüşlər.
+              Universitet daxilində və tələbə icmalarında keçirilən hakaton, seminar, vörkşop və təlimlər.
             </p>
           </div>
           <Link
@@ -303,7 +343,10 @@ function Home() {
         ) : (
           <div className="rounded-2xl border border-dashed border-primary/30 bg-surface p-10 text-center">
             <p className="font-heading text-base font-semibold text-dark">
-              Aktiv tədbir tapılmadı
+              {uiMessages.empty.no_events.title}
+            </p>
+            <p className="mt-1 text-sm text-dark/70">
+              {uiMessages.empty.no_events.message}
             </p>
           </div>
         )}

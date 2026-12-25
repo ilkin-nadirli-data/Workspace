@@ -1,7 +1,9 @@
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
@@ -11,8 +13,11 @@ from sqlalchemy.orm import Session
 import models
 from database import get_db
 
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
+
 SECRET_KEY = os.getenv(
-    "SECRET_KEY", "unigroup-bridge-karabakh-university-secret-key-2026"
+    "SECRET_KEY", "fifsspace-karabakh-university-dev-secret-key-2026"
 )
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))

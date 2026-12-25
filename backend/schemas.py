@@ -1,6 +1,27 @@
+import json
 from datetime import datetime
-from typing import Optional, Union
+from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def parse_skills_list(value) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(v).strip() for v in parsed if str(v).strip()]
+            except json.JSONDecodeError:
+                pass
+        return [part.strip() for part in raw.split(",") if part.strip()]
+    return []
 
 
 # --- Auth & User Schemas ---
@@ -48,8 +69,19 @@ class SkillCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=255)
     description: str = Field(..., min_length=5)
     category: str = Field(..., min_length=2, max_length=120)
+    required_skills: List[str] = Field(default_factory=list)
+    work_format: Optional[str] = Field(default=None, max_length=50)
+    location: Optional[str] = Field(default=None, max_length=255)
+    commitment: Optional[str] = Field(default=None, max_length=150)
+    button_text: str = Field(default="Müraciət et", max_length=80)
     price: Optional[Union[str, float, int]] = "Razılaşma yolu ilə"
     contact_info: str = Field(..., min_length=3, max_length=255)
+    status: Literal["active", "closed"] = "active"
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def validate_req_skills(cls, value):
+        return parse_skills_list(value)
 
     @field_validator("price", mode="before")
     @classmethod
@@ -63,8 +95,21 @@ class SkillUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=3, max_length=255)
     description: Optional[str] = Field(default=None, min_length=5)
     category: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    required_skills: Optional[List[str]] = None
+    work_format: Optional[str] = Field(default=None, max_length=50)
+    location: Optional[str] = Field(default=None, max_length=255)
+    commitment: Optional[str] = Field(default=None, max_length=150)
+    button_text: Optional[str] = Field(default=None, max_length=80)
     price: Optional[Union[str, float, int]] = None
     contact_info: Optional[str] = Field(default=None, min_length=3, max_length=255)
+    status: Optional[Literal["active", "closed"]] = None
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def validate_optional_req_skills(cls, value):
+        if value is None:
+            return None
+        return parse_skills_list(value)
 
     @field_validator("price", mode="before")
     @classmethod
@@ -79,11 +124,22 @@ class SkillResponse(BaseModel):
     title: str
     description: str
     category: str
+    required_skills: List[str] = Field(default_factory=list)
+    work_format: Optional[str] = None
+    location: Optional[str] = None
+    commitment: Optional[str] = None
+    button_text: str = "Müraciət et"
     price: Optional[str] = None
     contact_info: str
+    status: str = "active"
     user_id: int
     created_at: datetime
     author: SkillAuthor = Field(..., validation_alias="owner")
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def deserialize_req_skills(cls, value):
+        return parse_skills_list(value)
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -94,10 +150,23 @@ class EventCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=255)
     description: str = Field(..., min_length=5)
     category: str = Field(..., min_length=2, max_length=120)
+    required_skills: List[str] = Field(default_factory=list)
     date: str = Field(..., min_length=2, max_length=120)
+    start_time: Optional[str] = Field(default=None, max_length=30)
+    end_time: Optional[str] = Field(default=None, max_length=30)
+    format: Optional[str] = Field(default="Əyani", max_length=50)
     location: str = Field(..., min_length=2, max_length=255)
+    registration_deadline: Optional[str] = Field(default=None, max_length=60)
     organizer: str = Field(..., min_length=2, max_length=200)
+    button_text: str = Field(default="İştirak et", max_length=80)
+    status: Literal["upcoming", "closed"] = "upcoming"
     image_url: Optional[str] = Field(default=None, max_length=500)
+    max_participants: Optional[int] = Field(default=None, ge=1)
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def validate_event_skills(cls, value):
+        return parse_skills_list(value)
 
 
 class EventResponse(BaseModel):
@@ -105,12 +174,25 @@ class EventResponse(BaseModel):
     title: str
     description: str
     category: str
+    required_skills: List[str] = Field(default_factory=list)
     date: str
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    format: Optional[str] = None
     location: str
+    registration_deadline: Optional[str] = None
     organizer: str
+    button_text: str = "İştirak et"
+    status: str = "upcoming"
     image_url: Optional[str] = None
+    max_participants: Optional[int] = None
     created_at: datetime
     registrations_count: int = 0
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def deserialize_event_skills(cls, value):
+        return parse_skills_list(value)
 
     model_config = ConfigDict(from_attributes=True)
 

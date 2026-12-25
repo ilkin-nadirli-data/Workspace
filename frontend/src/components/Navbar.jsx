@@ -33,9 +33,9 @@ function Navbar() {
           className="flex items-center gap-2.5 font-heading text-2xl font-bold tracking-tight text-white transition-opacity hover:opacity-90"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-light font-heading text-base font-bold text-dark shadow-2xs">
-            UG
+            FS
           </span>
-          <span>UniGroup</span>
+          <span>FİFSSPACE</span>
         </Link>
 
         {/* Desktop Navigation */}

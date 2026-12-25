@@ -1,6 +1,8 @@
+import json
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 import models
@@ -17,10 +19,18 @@ def serialize_event(event: models.Event) -> schemas.EventResponse:
         title=event.title,
         description=event.description,
         category=event.category,
+        required_skills=event.required_skills,
         date=event.date,
+        start_time=event.start_time,
+        end_time=event.end_time,
+        format=event.format,
         location=event.location,
+        registration_deadline=event.registration_deadline,
         organizer=event.organizer,
+        button_text=event.button_text or "İştirak et",
+        status=event.status or "upcoming",
         image_url=event.image_url,
+        max_participants=event.max_participants,
         created_at=event.created_at,
         registrations_count=len(event.registrations) if event.registrations else 0,
     )
@@ -29,10 +39,15 @@ def serialize_event(event: models.Event) -> schemas.EventResponse:
 @router.get("", response_model=List[schemas.EventResponse])
 def list_events(
     search: Optional[str] = Query(
-        default=None, description="Tədbirin adı və ya təsviri üzrə axtarış"
+        default=None, description="Tədbirin adı, mövzusu və ya bacarıqlar üzrə axtarış"
     ),
     category: Optional[str] = Query(
         default=None, description="Kateqoriya üzrə filtr"
+    ),
+    event_format: Optional[str] = Query(
+        default=None,
+        alias="format",
+        description="Keçirilmə formatı üzrə filtr (Əyani, Onlayn, Hibrid)",
     ),
     db: Session = Depends(get_db),
 ):
@@ -42,6 +57,10 @@ def list_events(
         clean_cat = category.strip().lower()
         query = query.filter(func.lower(models.Event.category) == clean_cat)
 
+    if event_format and event_format.strip().lower() not in {"all", "hamısı"}:
+        clean_fmt = event_format.strip().lower()
+        query = query.filter(func.lower(models.Event.format) == clean_fmt)
+
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         query = query.filter(
@@ -49,10 +68,11 @@ def list_events(
                 models.Event.title.ilike(pattern),
                 models.Event.description.ilike(pattern),
                 models.Event.location.ilike(pattern),
+                models.Event.required_skills.ilike(pattern),
             )
         )
 
-    events = query.order_by(models.Event.created_at.desc(), models.Event.id.desc()).all()
+    events = query.order_by(models.Event.date.asc(), models.Event.id.asc()).all()
     return [serialize_event(ev) for ev in events]
 
 
@@ -86,14 +106,33 @@ def create_event(
         title=payload.title.strip(),
         description=payload.description.strip(),
         category=payload.category.strip(),
+        required_skills=json.dumps(payload.required_skills, ensure_ascii=False),
         date=payload.date.strip(),
+        start_time=payload.start_time.strip() if payload.start_time else None,
+        end_time=payload.end_time.strip() if payload.end_time else None,
+        format=payload.format.strip() if payload.format else "Əyani",
         location=payload.location.strip(),
+        registration_deadline=(
+            payload.registration_deadline.strip()
+            if payload.registration_deadline
+            else None
+        ),
         organizer=payload.organizer.strip(),
+        button_text=payload.button_text.strip() if payload.button_text else "İştirak et",
+        status=payload.status,
         image_url=payload.image_url.strip() if payload.image_url else None,
+        max_participants=payload.max_participants,
     )
     db.add(new_event)
-    db.commit()
-    db.refresh(new_event)
+    try:
+        db.commit()
+        db.refresh(new_event)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tədbir yaradılarkən verilənlər bazası ziddiyyəti baş verdi.",
+        )
     return serialize_event(new_event)
 
 
@@ -114,6 +153,12 @@ def register_for_event(
             detail="Tədbir tapılmadı.",
         )
 
+    if event.status == "closed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu tədbir üzrə müraciətlərin qəbulu dayandırılıb.",
+        )
+
     existing = (
         db.query(models.EventRegistration)
         .filter(
@@ -124,20 +169,39 @@ def register_for_event(
     )
     if existing:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Bu tədbir üçün artıq qeydiyyatdan keçmisiniz.",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu tədbir üçün qeydiyyatınız sistemdə mövcuddur. Yenidən müraciət etməyə ehtiyac yoxdur.",
         )
+
+    if event.max_participants is not None:
+        current_count = (
+            db.query(models.EventRegistration)
+            .filter(models.EventRegistration.event_id == event_id)
+            .count()
+        )
+        if current_count >= event.max_participants:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu tədbir üzrə müraciətlərin qəbulu dayandırılıb.",
+            )
 
     registration = models.EventRegistration(
         user_id=current_user.id,
         event_id=event_id,
     )
     db.add(registration)
-    db.commit()
-    db.refresh(registration)
+    try:
+        db.commit()
+        db.refresh(registration)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu tədbir üçün qeydiyyatınız sistemdə mövcuddur. Yenidən müraciət etməyə ehtiyac yoxdur.",
+        )
 
     return schemas.EventRegistrationResponse(
-        message="Tədbirdə iştirak üçün qeydiyyatınız qəbul edildi.",
+        message="Tədbirdə iştirak üçün müraciətiniz qəbul edildi.",
         event_id=event_id,
         user_id=current_user.id,
         created_at=registration.created_at,

@@ -2,6 +2,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
@@ -40,7 +41,7 @@ def register_user(payload: schemas.UserRegister, db: Session = Depends(get_db)):
     )
     if existing_user:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Bu e-poçt ünvanı ilə artıq hesab mövcuddur.",
         )
 
@@ -51,8 +52,15 @@ def register_user(payload: schemas.UserRegister, db: Session = Depends(get_db)):
         faculty=payload.faculty.strip(),
     )
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    try:
+        db.commit()
+        db.refresh(new_user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu e-poçt ünvanı ilə artıq hesab mövcuddur.",
+        )
     return new_user
 
 

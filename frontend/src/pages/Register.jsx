@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
+import { uiMessages } from '../data/mockData'
 import { useAuth } from '../context/useAuth'
 
 const initialForm = {
@@ -114,7 +115,7 @@ function Register() {
             Yeni hesab yaradın
           </h1>
           <p className="mt-2 text-sm text-dark/75">
-            Ulduz (*) ilə işarələnmiş xanaların doldurulması məcburidir.
+            FİFSSPACE platformasına qoşulmaq üçün məlumatlarınızı daxil edin. Ulduz (*) ilə işarələnmiş xanaların doldurulması məcburidir.
           </p>
         </div>
 
@@ -142,11 +143,11 @@ function Register() {
             <div className="text-sm">
               <p className="font-semibold">
                 {errors.email && formData.email.trim()
-                  ? 'E-poçt ünvanı düzgün deyil'
-                  : 'Məcburi xanalar doldurulmayıb'}
+                  ? uiMessages.error.invalid_email.title
+                  : uiMessages.error.required_fields.title}
               </p>
               <p className="mt-0.5 text-xs text-red-800">
-                Davam etmək üçün qırmızı ilə işarələnmiş bütün tələb olunan sahələri düzgün doldurun.
+                {uiMessages.error.required_fields.message}
               </p>
             </div>
           </div>

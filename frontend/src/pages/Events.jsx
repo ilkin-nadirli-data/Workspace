@@ -1,24 +1,35 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Search, CalendarX2, X, RotateCcw, AlertCircle } from 'lucide-react'
-import { categories, EVENT_CATEGORY_IDS } from '../data/mockData'
+import { eventCategories, uiMessages } from '../data/mockData'
 import { getEvents } from '../services/api'
 import EventCard from '../components/EventCard'
 
 const INITIAL_VISIBLE_COUNT = 6
 
 const dateFilterOptions = ['Bütün tarixlər', 'Bu gün', 'Bu həftə', 'Bu ay']
-
+const formatFilterOptions = ['Hamısı', 'Əyani', 'Onlayn', 'Hibrid']
 const sortOptions = [
   'Ən yaxın tarixə görə',
   'Ən yeni əlavə edilənlər',
   'Əlifba sırası ilə (A-Z)',
 ]
 
+function resolveInitialEventCategory(paramValue) {
+  if (!paramValue) return 'Bütün kateqoriyalar'
+  const byId = eventCategories.find((c) => c.id === paramValue)
+  if (byId) return byId.name
+  const byName = eventCategories.find(
+    (c) => c.name.toLowerCase() === paramValue.toLowerCase()
+  )
+  return byName ? byName.name : 'Bütün kateqoriyalar'
+}
+
 function matchesDateWindow(dateStr, selectedWindow) {
   if (selectedWindow === 'Bütün tarixlər') return true
   if (!dateStr) return false
 
-  const parsed = new Date(dateStr.replace(' ', 'T'))
+  const parsed = new Date(dateStr.includes(' ') ? dateStr.replace(' ', 'T') : `${dateStr}T00:00:00`)
   if (Number.isNaN(parsed.getTime())) return true
 
   const now = new Date()
@@ -43,15 +54,14 @@ function matchesDateWindow(dateStr, selectedWindow) {
 }
 
 function Events() {
-  const eventCategories = useMemo(
-    () => categories.filter((cat) => EVENT_CATEGORY_IDS.includes(cat.id)),
-    []
-  )
-
+  const [searchParams, setSearchParams] = useSearchParams()
   const [inputValue, setInputValue] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('Bütün kateqoriyalar')
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    resolveInitialEventCategory(searchParams.get('category'))
+  )
   const [selectedDate, setSelectedDate] = useState('Bütün tarixlər')
+  const [selectedFormat, setSelectedFormat] = useState('Hamısı')
   const [sortBy, setSortBy] = useState('Ən yaxın tarixə görə')
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT)
 
@@ -73,14 +83,16 @@ function Events() {
     let active = true
     const catParam =
       selectedCategory === 'Bütün kateqoriyalar' ? '' : selectedCategory
-    getEvents(debouncedSearch, catParam)
+    const fmtParam = selectedFormat === 'Hamısı' ? '' : selectedFormat
+
+    getEvents(debouncedSearch, catParam, fmtParam)
       .then((data) => {
         if (!active) return
         setEvents(Array.isArray(data) ? data : [])
       })
       .catch((err) => {
         if (!active) return
-        setError(err.message || 'Tədbirləri yükləmək mümkün olmadı.')
+        setError(err.message || uiMessages.error.network.message)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -88,7 +100,7 @@ function Events() {
     return () => {
       active = false
     }
-  }, [debouncedSearch, selectedCategory, reloadTick])
+  }, [debouncedSearch, selectedCategory, selectedFormat, reloadTick])
 
   const handleRetry = () => {
     setLoading(true)
@@ -104,6 +116,19 @@ function Events() {
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
+  const handleCategoryChange = (value) => {
+    setLoading(true)
+    setError('')
+    setSelectedCategory(value)
+    setVisibleCount(INITIAL_VISIBLE_COUNT)
+    if (value === 'Bütün kateqoriyalar') {
+      searchParams.delete('category')
+      setSearchParams(searchParams, { replace: true })
+    } else {
+      setSearchParams({ category: value }, { replace: true })
+    }
+  }
+
   const handleClearFilters = () => {
     setLoading(true)
     setError('')
@@ -111,8 +136,11 @@ function Events() {
     setDebouncedSearch('')
     setSelectedCategory('Bütün kateqoriyalar')
     setSelectedDate('Bütün tarixlər')
+    setSelectedFormat('Hamısı')
     setSortBy('Ən yaxın tarixə görə')
     setVisibleCount(INITIAL_VISIBLE_COUNT)
+    searchParams.delete('category')
+    setSearchParams(searchParams, { replace: true })
   }
 
   const filteredAndSortedEvents = useMemo(() => {
@@ -136,7 +164,8 @@ function Events() {
   const hasActiveFilters =
     Boolean(inputValue.trim()) ||
     selectedCategory !== 'Bütün kateqoriyalar' ||
-    selectedDate !== 'Bütün tarixlər'
+    selectedDate !== 'Bütün tarixlər' ||
+    selectedFormat !== 'Hamısı'
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
@@ -200,8 +229,31 @@ function Events() {
           </div>
         </form>
 
-        {/* Dropdown Filters Row */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {/* Separated Event Categories + Date + Format + Sort */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Kateqoriya (strictly eventCategories) */}
+          <div>
+            <label
+              htmlFor="event-category-filter"
+              className="mb-1 block text-xs font-semibold text-dark/80"
+            >
+              Kateqoriya
+            </label>
+            <select
+              id="event-category-filter"
+              value={selectedCategory}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
+            >
+              <option value="Bütün kateqoriyalar">Bütün kateqoriyalar</option>
+              {eventCategories.map((cat) => (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Tarix */}
           <div>
             <label htmlFor="event-date-filter" className="mb-1 block text-xs font-semibold text-dark/80">
@@ -224,29 +276,28 @@ function Events() {
             </select>
           </div>
 
-          {/* Kateqoriya */}
+          {/* Məkan və format */}
           <div>
             <label
-              htmlFor="event-category-filter"
+              htmlFor="event-format-filter"
               className="mb-1 block text-xs font-semibold text-dark/80"
             >
-              Kateqoriya
+              Məkan və format
             </label>
             <select
-              id="event-category-filter"
-              value={selectedCategory}
+              id="event-format-filter"
+              value={selectedFormat}
               onChange={(e) => {
                 setLoading(true)
                 setError('')
-                setSelectedCategory(e.target.value)
+                setSelectedFormat(e.target.value)
                 setVisibleCount(INITIAL_VISIBLE_COUNT)
               }}
               className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             >
-              <option value="Bütün kateqoriyalar">Bütün kateqoriyalar</option>
-              {eventCategories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
-                  {cat.name}
+              {formatFilterOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
                 </option>
               ))}
             </select>
@@ -343,17 +394,17 @@ function Events() {
             <CalendarX2 className="h-6 w-6" />
           </div>
           <h2 className="mt-4 font-heading text-lg font-bold text-dark sm:text-xl">
-            Uyğun tədbir tapılmadı
+            {uiMessages.empty.no_events.title}
           </h2>
           <p className="mt-1.5 max-w-md text-sm leading-relaxed text-dark/75">
-            Seçdiyiniz filtrlərə və ya axtarış sorğusuna uyğun aktiv tədbir yoxdur. Axtarış sözünü dəyişin və ya filtrləri təmizləyin.
+            {uiMessages.empty.no_events.message}
           </p>
           <button
             type="button"
             onClick={handleClearFilters}
             className="mt-5 cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
           >
-            Filtrləri təmizlə
+            {uiMessages.empty.no_events.action}
           </button>
         </div>
       )}

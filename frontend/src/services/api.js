@@ -1,3 +1,5 @@
+import { uiMessages } from '../data/mockData'
+
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api'
 
@@ -32,15 +34,19 @@ export function getStoredUser() {
   }
 }
 
-function extractErrorMessage(data, fallbackMessage) {
-  if (!data) return fallbackMessage
-  if (typeof data.detail === 'string') return data.detail
-  if (Array.isArray(data.detail) && data.detail.length > 0) {
-    const first = data.detail[0]
-    if (typeof first?.msg === 'string') return first.msg
+function extractErrorMessage(data, status) {
+  if (data) {
+    if (typeof data.detail === 'string') return data.detail
+    if (Array.isArray(data.detail) && data.detail.length > 0) {
+      const first = data.detail[0]
+      if (typeof first?.msg === 'string') return first.msg
+    }
+    if (typeof data.message === 'string') return data.message
   }
-  if (typeof data.message === 'string') return data.message
-  return fallbackMessage
+  if (status >= 500) {
+    return uiMessages.error.server.message
+  }
+  return uiMessages.error.submission.message
 }
 
 async function apiRequest(endpoint, options = {}) {
@@ -65,9 +71,8 @@ async function apiRequest(endpoint, options = {}) {
       headers,
     })
   } catch {
-    const networkError = new Error(
-      'Serverlə əlaqə yaratmaq mümkün olmadı. Backend xidmətinin (http://127.0.0.1:8000) işlədiyini yoxlayın.'
-    )
+    const networkError = new Error(uiMessages.error.network.message)
+    networkError.title = uiMessages.error.network.title
     networkError.status = 0
     throw networkError
   }
@@ -83,9 +88,7 @@ async function apiRequest(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    const err = new Error(
-      extractErrorMessage(data, 'Sorğunun icrası zamanı xəta baş verdi.')
-    )
+    const err = new Error(extractErrorMessage(data, response.status))
     err.status = response.status
     err.data = data
     throw err
@@ -118,7 +121,7 @@ export function getCurrentUser() {
 
 // --- Skills Endpoints ---
 
-export function getSkills(search = '', category = '') {
+export function getSkills(search = '', category = '', workFormat = '') {
   const params = new URLSearchParams()
   if (search && search.trim()) {
     params.set('search', search.trim())
@@ -131,6 +134,13 @@ export function getSkills(search = '', category = '') {
     )
   ) {
     params.set('category', category.trim())
+  }
+  if (
+    workFormat &&
+    workFormat.trim() &&
+    !['all', 'hamısı'].includes(workFormat.trim().toLowerCase())
+  ) {
+    params.set('work_format', workFormat.trim())
   }
   const queryString = params.toString()
   return apiRequest(`/skills${queryString ? `?${queryString}` : ''}`, {
@@ -166,7 +176,7 @@ export function deleteSkill(skillId) {
 
 // --- Events Endpoints ---
 
-export function getEvents(search = '', category = '') {
+export function getEvents(search = '', category = '', format = '') {
   const params = new URLSearchParams()
   if (search && search.trim()) {
     params.set('search', search.trim())
@@ -179,6 +189,13 @@ export function getEvents(search = '', category = '') {
     )
   ) {
     params.set('category', category.trim())
+  }
+  if (
+    format &&
+    format.trim() &&
+    !['all', 'hamısı'].includes(format.trim().toLowerCase())
+  ) {
+    params.set('format', format.trim())
   }
   const queryString = params.toString()
   return apiRequest(`/events${queryString ? `?${queryString}` : ''}`, {

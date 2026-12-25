@@ -1,6 +1,8 @@
+import json
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 import models
@@ -14,18 +16,33 @@ router = APIRouter(prefix="/api/skills", tags=["Skills"])
 @router.get("", response_model=List[schemas.SkillResponse])
 def list_skills(
     search: Optional[str] = Query(
-        default=None, description="Elanın başlığı və ya təsviri üzrə axtarış"
+        default=None, description="Elanın başlığı, təsviri və ya bacarıqlar üzrə axtarış"
     ),
     category: Optional[str] = Query(
         default=None, description="Kateqoriya üzrə filtr"
+    ),
+    work_format: Optional[str] = Query(
+        default=None, description="İş formatı üzrə filtr (Əyani, Onlayn, Hibrid)"
+    ),
+    skill_status: Optional[str] = Query(
+        default="active",
+        alias="status",
+        description="Elan statusu üzrə filtr (active, closed, all)",
     ),
     db: Session = Depends(get_db),
 ):
     query = db.query(models.Skill).options(joinedload(models.Skill.owner))
 
+    if skill_status and skill_status.strip().lower() not in {"all", "hamısı"}:
+        query = query.filter(func.lower(models.Skill.status) == skill_status.strip().lower())
+
     if category and category.strip().lower() not in {"all", "hamısı", "bütün kateqoriyalar"}:
         clean_cat = category.strip().lower()
         query = query.filter(func.lower(models.Skill.category) == clean_cat)
+
+    if work_format and work_format.strip().lower() not in {"all", "hamısı"}:
+        clean_fmt = work_format.strip().lower()
+        query = query.filter(func.lower(models.Skill.work_format) == clean_fmt)
 
     if search and search.strip():
         pattern = f"%{search.strip()}%"
@@ -33,6 +50,8 @@ def list_skills(
             or_(
                 models.Skill.title.ilike(pattern),
                 models.Skill.description.ilike(pattern),
+                models.Skill.required_skills.ilike(pattern),
+                models.Skill.location.ilike(pattern),
             )
         )
 
@@ -69,13 +88,27 @@ def create_skill(
         title=payload.title.strip(),
         description=payload.description.strip(),
         category=payload.category.strip(),
+        required_skills=json.dumps(payload.required_skills, ensure_ascii=False),
+        work_format=payload.work_format.strip() if payload.work_format else None,
+        location=payload.location.strip() if payload.location else None,
+        commitment=payload.commitment.strip() if payload.commitment else None,
+        button_text=payload.button_text.strip() if payload.button_text else "Müraciət et",
         price=payload.price,
         contact_info=payload.contact_info.strip(),
+        status=payload.status,
         user_id=current_user.id,
     )
     db.add(new_skill)
-    db.commit()
-    db.refresh(new_skill)
+    try:
+        db.commit()
+        db.refresh(new_skill)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Elan məlumatları verilənlər bazası məhdudiyyətlərinə uyğun deyil.",
+        )
+
     return (
         db.query(models.Skill)
         .options(joinedload(models.Skill.owner))
@@ -111,12 +144,21 @@ def update_skill(
 
     update_data = payload.model_dump(exclude_unset=True)
     for field, value in update_data.items():
-        if isinstance(value, str):
+        if field == "required_skills" and value is not None:
+            value = json.dumps(value, ensure_ascii=False)
+        elif isinstance(value, str):
             value = value.strip()
         setattr(skill, field, value)
 
-    db.commit()
-    db.refresh(skill)
+    try:
+        db.commit()
+        db.refresh(skill)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Elan yenilənərkən verilənlər bazası ziddiyyəti baş verdi.",
+        )
     return skill
 
 
@@ -140,5 +182,12 @@ def delete_skill(
         )
 
     db.delete(skill)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Elanı silmək mümkün olmadı.",
+        )
     return {"message": "Elan uğurla silindi.", "id": skill_id}
