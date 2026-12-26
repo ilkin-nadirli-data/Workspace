@@ -8,15 +8,40 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
+def _normalize_database_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    # Normalize legacy postgres:// scheme for SQLAlchemy 2.x compatibility (Supabase/Render)
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+
+    # SQLAlchemy 2.1+ defaults bare postgresql:// to psycopg (v3); explicitly bind
+    # whichever PostgreSQL driver is installed so both psycopg v3 and psycopg2 work reliably.
+    if url.startswith("postgresql://"):
+        try:
+            import psycopg  # noqa: F401
+
+            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+        except ImportError:
+            try:
+                import psycopg2  # noqa: F401
+
+                return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+            except ImportError:
+                return url
+    return url
+
+
 raw_database_url = os.getenv("DATABASE_URL", "sqlite:///./bridge.db")
-# Normalize legacy postgres:// scheme for SQLAlchemy 2.x compatibility (Supabase/Render)
-if raw_database_url.startswith("postgres://"):
-    DATABASE_URL = raw_database_url.replace("postgres://", "postgresql://", 1)
-else:
-    DATABASE_URL = raw_database_url
+DATABASE_URL = _normalize_database_url(raw_database_url)
 
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
-connect_args = {"check_same_thread": False} if IS_SQLITE else {}
+if IS_SQLITE:
+    connect_args = {"check_same_thread": False}
+elif DATABASE_URL.startswith("postgresql+psycopg://"):
+    # Disable auto-prepared statements for compatibility with PgBouncer / Supabase poolers
+    connect_args = {"prepare_threshold": None}
+else:
+    connect_args = {}
 
 engine = create_engine(
     DATABASE_URL,
