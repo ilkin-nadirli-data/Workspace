@@ -1,7 +1,23 @@
 import { uiMessages } from '../data/mockData'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api'
+function resolveApiBaseUrl() {
+  const rawEnvUrl = (
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    ''
+  ).trim()
+
+  if (rawEnvUrl) {
+    const cleaned = rawEnvUrl.replace(/\/+$/, '')
+    return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`
+  }
+
+  return import.meta.env.PROD
+    ? 'https://fifsspace-api.onrender.com/api'
+    : 'http://127.0.0.1:8000/api'
+}
+
+export const API_BASE_URL = resolveApiBaseUrl()
 
 export const TOKEN_STORAGE_KEY = 'unigroup_access_token'
 export const USER_STORAGE_KEY = 'unigroup_user'
