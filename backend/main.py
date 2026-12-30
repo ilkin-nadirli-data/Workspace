@@ -32,7 +32,14 @@ async def lifespan(app: FastAPI):
             db.close()
 
         # 4. Optional startup check to purge old demo/seed rows when CLEAN_DEMO_ON_STARTUP=true
-        if os.getenv("CLEAN_DEMO_ON_STARTUP", "").strip().lower() in {"1", "true", "yes"}:
+        clean_flag = (
+            os.getenv("CLEAN_DEMO_ON_STARTUP", "")
+            .strip()
+            .strip('"')
+            .strip("'")
+            .lower()
+        )
+        if clean_flag in {"1", "true", "yes"}:
             cleaned = clean_demo_data(wipe_all_content=False)
             logger.info("CLEAN_DEMO_ON_STARTUP executed successfully: %s", cleaned)
     except Exception as exc:

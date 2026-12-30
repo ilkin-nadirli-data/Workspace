@@ -57,6 +57,7 @@ def _to_utc_date_key(dt_val: Optional[datetime]) -> Optional[str]:
 # ==============================================================================
 
 
+@router.get("/stats", response_model=schemas.AdminAnalyticsResponse)
 @router.get("/analytics", response_model=schemas.AdminAnalyticsResponse)
 def get_admin_analytics(
     days: int = Query(default=14, ge=7, le=90),

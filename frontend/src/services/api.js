@@ -23,12 +23,18 @@ export const TOKEN_STORAGE_KEY = 'unigroup_access_token'
 export const USER_STORAGE_KEY = 'unigroup_user'
 
 export function getStoredToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY)
+  const raw = localStorage.getItem(TOKEN_STORAGE_KEY)
+  if (!raw) return null
+  const cleaned = raw.trim().replace(/^Bearer\s+/i, '').trim()
+  return cleaned || null
 }
 
 export function setStoredAuth(token, user) {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  if (token && typeof token === 'string') {
+    const cleaned = token.trim().replace(/^Bearer\s+/i, '').trim()
+    if (cleaned) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, cleaned)
+    }
   }
   if (user) {
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
@@ -232,6 +238,12 @@ export function registerForEvent(eventId) {
 }
 
 // --- Admin Dashboard Endpoints ---
+
+export function getAdminStats(days = 14) {
+  return apiRequest(`/admin/stats?days=${encodeURIComponent(days)}`, {
+    method: 'GET',
+  })
+}
 
 export function getAdminAnalytics(days = 14) {
   return apiRequest(`/admin/analytics?days=${encodeURIComponent(days)}`, {

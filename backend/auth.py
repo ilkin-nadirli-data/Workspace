@@ -6,22 +6,50 @@ from typing import Optional
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
+from jose import JWTError, jwk, jwt
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
 import models
-from admin_config import find_configured_admin
+from admin_config import find_configured_admin, upsert_admin_user
 from database import get_db
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-SECRET_KEY = os.getenv(
-    "SECRET_KEY", "fifsspace-karabakh-university-dev-secret-key-2026"
-)
+DEFAULT_DEV_SECRET = "fifsspace-karabakh-university-dev-secret-key-2026"
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
+
+
+def _parse_expire_minutes(raw_value: Optional[str]) -> int:
+    cleaned = (raw_value or "").strip().strip('"').strip("'").strip()
+    if not cleaned:
+        return 1440
+    try:
+        parsed = int(cleaned)
+        return parsed if parsed > 0 else 1440
+    except ValueError:
+        return 1440
+
+
+_RAW_ENV_SECRET = os.getenv("SECRET_KEY") or ""
+SECRET_KEY = (
+    _RAW_ENV_SECRET.strip().strip('"').strip("'").strip() or DEFAULT_DEV_SECRET
+)
+
+# Pre-construct HMAC Key objects so python-jose never runs `json.loads(key)` during
+# `jwt.decode()` (which otherwise strips surrounding quotes from Render env vars and
+# causes `jwt.decode` to fail on tokens just signed by `jwt.encode`).
+SIGNING_KEY = jwk.construct(SECRET_KEY.encode("utf-8"), ALGORITHM)
+_LEGACY_RAW_SIGNING_KEY = (
+    jwk.construct(_RAW_ENV_SECRET.encode("utf-8"), ALGORITHM)
+    if _RAW_ENV_SECRET and _RAW_ENV_SECRET != SECRET_KEY
+    else None
+)
+
+ACCESS_TOKEN_EXPIRE_MINUTES = _parse_expire_minutes(
+    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES")
+)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -38,13 +66,45 @@ def get_password_hash(password: str) -> str:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    now_utc = datetime.now(timezone.utc)
+    expire = now_utc + (
         expires_delta
         if expires_delta is not None
         else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     )
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    to_encode.update(
+        {
+            "iat": int(now_utc.timestamp()),
+            "exp": int(expire.timestamp()),
+        }
+    )
+    if "sub" in to_encode and to_encode["sub"] is not None:
+        to_encode["sub"] = str(to_encode["sub"])
+    return jwt.encode(to_encode, SIGNING_KEY, algorithm=ALGORITHM)
+
+
+def decode_access_token(token: str) -> dict:
+    cleaned_token = (token or "").strip()
+    if cleaned_token.lower().startswith("bearer "):
+        cleaned_token = cleaned_token[7:].strip()
+
+    decode_opts = {"leeway": 30}
+    try:
+        return jwt.decode(
+            cleaned_token,
+            SIGNING_KEY,
+            algorithms=[ALGORITHM],
+            options=decode_opts,
+        )
+    except JWTError:
+        if _LEGACY_RAW_SIGNING_KEY is not None:
+            return jwt.decode(
+                cleaned_token,
+                _LEGACY_RAW_SIGNING_KEY,
+                algorithms=[ALGORITHM],
+                options=decode_opts,
+            )
+        raise
 
 
 def get_current_user(
@@ -57,15 +117,44 @@ def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id_raw = payload.get("sub")
-        if user_id_raw is None:
+        payload = decode_access_token(token)
+        sub_raw = payload.get("sub")
+        if sub_raw is None:
             raise credentials_exception
-        user_id = int(user_id_raw)
-    except (JWTError, ValueError):
+    except JWTError:
         raise credentials_exception
 
-    user = db.query(models.User).filter(models.User.id == user_id).first()
+    is_admin_claim = bool(payload.get("is_admin")) or payload.get("role") in {
+        "admin",
+        "superadmin",
+    }
+    admin_identifier = (
+        payload.get("username")
+        or payload.get("email")
+        or (str(sub_raw) if not str(sub_raw).isdigit() else "")
+    )
+
+    user: Optional[models.User] = None
+    try:
+        user_id = int(sub_raw)
+        user = db.query(models.User).filter(models.User.id == user_id).first()
+    except (TypeError, ValueError):
+        user = None
+
+    # Resilient lookup/auto-sync for the 4 env-configured hidden admin accounts
+    if is_admin_claim:
+        admin_cfg = find_configured_admin(admin_identifier)
+        if admin_cfg is None and user is not None:
+            admin_cfg = find_configured_admin(user.username or user.email)
+
+        if admin_cfg is not None and (user is None or not user.is_admin):
+            user = upsert_admin_user(
+                db=db,
+                admin_cfg=admin_cfg,
+                password_hasher=get_password_hash,
+                password_verifier=verify_password,
+            )
+
     if user is None:
         raise credentials_exception
 

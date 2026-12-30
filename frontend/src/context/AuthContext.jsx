@@ -24,12 +24,12 @@ export function AuthProvider({ children }) {
     let active = true
     getCurrentUser()
       .then((profile) => {
-        if (!active) return
+        if (!active || getStoredToken() !== existingToken) return
         setUser(profile)
         setStoredAuth(existingToken, profile)
       })
       .catch((err) => {
-        if (!active) return
+        if (!active || getStoredToken() !== existingToken) return
         if (err?.status === 401 || err?.status === 403) {
           clearStoredAuth()
           setToken(null)
@@ -50,6 +50,7 @@ export function AuthProvider({ children }) {
     setStoredAuth(data.access_token, data.user)
     setToken(data.access_token)
     setUser(data.user)
+    setLoadingAuth(false)
     return data
   }, [])
 
@@ -59,6 +60,7 @@ export function AuthProvider({ children }) {
     setStoredAuth(loginData.access_token, loginData.user)
     setToken(loginData.access_token)
     setUser(loginData.user)
+    setLoadingAuth(false)
     return { createdUser, loginData }
   }, [])
 
@@ -66,6 +68,7 @@ export function AuthProvider({ children }) {
     clearStoredAuth()
     setToken(null)
     setUser(null)
+    setLoadingAuth(false)
   }, [])
 
   const value = {

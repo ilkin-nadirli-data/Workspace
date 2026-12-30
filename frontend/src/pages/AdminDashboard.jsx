@@ -298,7 +298,7 @@ const emptyEventForm = {
 }
 
 function AdminDashboard() {
-  const { user, isAuthenticated, loadingAuth } = useAuth()
+  const { user, token, isAuthenticated, loadingAuth } = useAuth()
   const isSuperAdmin = Boolean(user?.is_admin && user?.role === 'superadmin')
 
   const [activeTab, setActiveTab] = useState('analytics') // 'analytics' | 'content' | 'users' | 'audit'
@@ -414,7 +414,7 @@ function AdminDashboard() {
   }, [auditAction, auditAdminFilter, auditSearch, isSuperAdmin, showNotice])
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.is_admin) return
+    if (loadingAuth || !isAuthenticated || !token || !user?.is_admin) return
     let active = true
     getAdminAnalytics(daysRange)
       .then((res) => {
@@ -431,10 +431,10 @@ function AdminDashboard() {
     return () => {
       active = false
     }
-  }, [isAuthenticated, user?.is_admin, daysRange, showNotice])
+  }, [loadingAuth, isAuthenticated, token, user?.is_admin, daysRange, showNotice])
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.is_admin) return
+    if (loadingAuth || !isAuthenticated || !token || !user?.is_admin) return
     let active = true
 
     if (activeTab === 'content') {
@@ -502,7 +502,9 @@ function AdminDashboard() {
       active = false
     }
   }, [
+    loadingAuth,
     isAuthenticated,
+    token,
     user?.is_admin,
     activeTab,
     isSuperAdmin,

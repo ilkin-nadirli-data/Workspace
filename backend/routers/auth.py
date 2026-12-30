@@ -70,6 +70,7 @@ def _perform_login(
         access_token = create_access_token(
             data={
                 "sub": str(admin_user.id),
+                "username": admin_user.username or admin_cfg.username,
                 "email": admin_user.email,
                 "role": admin_user.role,
                 "is_admin": True,

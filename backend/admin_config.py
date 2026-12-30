@@ -98,7 +98,10 @@ def load_configured_admins() -> List[ConfiguredAdmin]:
 
     # Individual environment variables (easy to manage in Render dashboard)
     super_pass = os.getenv("SUPERADMIN_PASS", "")
-    super_user = os.getenv("SUPERADMIN_USER", "İlkin").strip() or "İlkin"
+    super_user = (
+        os.getenv("SUPERADMIN_USER", "İlkin").strip().strip('"').strip("'").strip()
+        or "İlkin"
+    )
     if super_pass and len(admins) < MAX_ADMIN_ACCOUNTS:
         key = normalize_admin_key(super_user)
         if key and key not in seen_keys and not any(a.role == "superadmin" for a in admins):
@@ -117,7 +120,9 @@ def load_configured_admins() -> List[ConfiguredAdmin]:
     for idx in (1, 2, 3):
         if len(admins) >= MAX_ADMIN_ACCOUNTS:
             break
-        u_val = os.getenv(f"ADMIN_{idx}_USER", "").strip()
+        u_val = (
+            os.getenv(f"ADMIN_{idx}_USER", "").strip().strip('"').strip("'").strip()
+        )
         p_val = os.getenv(f"ADMIN_{idx}_PASS", "")
         if not u_val or not p_val:
             continue
