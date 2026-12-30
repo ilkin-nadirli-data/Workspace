@@ -16,18 +16,35 @@ import {
   skillCategories,
   uiMessages,
 } from '../data/mockData'
-import { getEvents, getSkills } from '../services/api'
+import { useAuth } from '../context/useAuth'
+import { getEvents, getMyApplications, getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 import EventCard from '../components/EventCard'
 
 const heroIcons = [Rocket, Code2, Cpu]
 
 function Home() {
+  const { isAuthenticated, token } = useAuth()
   const [skills, setSkills] = useState([])
   const [events, setEvents] = useState([])
+  const [appliedSkillIds, setAppliedSkillIds] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    if (!isAuthenticated || !token) return
+    let active = true
+    getMyApplications()
+      .then((apps) => {
+        if (!active || !Array.isArray(apps)) return
+        setAppliedSkillIds(new Set(apps.map((a) => a.skill_id)))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, token])
 
   useEffect(() => {
     let active = true
@@ -300,6 +317,10 @@ function Home() {
               <SkillCard
                 key={skill.id}
                 skill={skill}
+                hasApplied={isAuthenticated && appliedSkillIds.has(skill.id)}
+                onApplied={(skillId) =>
+                  setAppliedSkillIds((prev) => new Set([...prev, skillId]))
+                }
                 onUpdated={handleSkillUpdated}
                 onDeleted={handleSkillDeleted}
               />

@@ -10,7 +10,7 @@ from auth import get_password_hash, verify_password
 from clean_demo import clean_demo_data
 from database import ACTIVE_DB_BACKEND, Base, IS_SQLITE, SessionLocal, engine
 from migrations import run_safe_migrations
-from routers import admin, auth, events, skills
+from routers import admin, applications, auth, events, notifications, skills
 
 logger = logging.getLogger("fifsspace.main")
 
@@ -77,6 +77,8 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(skills.router)
 app.include_router(events.router)
+app.include_router(applications.router)
+app.include_router(notifications.router)
 app.include_router(admin.router)
 
 

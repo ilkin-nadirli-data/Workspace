@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Code2,
   Rocket,
@@ -22,6 +23,7 @@ import {
   Trash2,
   AlertCircle,
   CheckCircle2,
+  LogIn,
 } from 'lucide-react'
 import {
   allSkillFilterCategories,
@@ -29,7 +31,7 @@ import {
   uiMessages,
 } from '../data/mockData'
 import { useAuth } from '../context/useAuth'
-import { deleteSkill, updateSkill } from '../services/api'
+import { applyToSkill, deleteSkill, updateSkill } from '../services/api'
 
 const categoryIconMap = {
   Dizayn: Palette,
@@ -48,13 +50,23 @@ const categoryIconMap = {
 
 const workFormatOptions = ['Əyani', 'Onlayn', 'Hibrid']
 
-function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
+function SkillCard({
+  skill,
+  hasApplied = false,
+  onApplied,
+  onUpdated,
+  onDeleted,
+  ...rest
+}) {
   const item = skill || rest
-  const { user } = useAuth()
+  const { user, isAuthenticated, logout } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
 
   const categoryName = item.category || getCategoryName(item.categoryId)
   const CategoryIcon = categoryIconMap[categoryName] || Sparkles
   const isOwner = Boolean(user && item.user_id && user.id === item.user_id)
+  const isClosed = item.status === 'closed'
 
   const requiredSkills = Array.isArray(item.required_skills)
     ? item.required_skills
@@ -64,11 +76,11 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   const workFormat = item.work_format || item.workFormat || ''
   const locationText = item.location || ''
   const commitmentText = item.commitment || ''
-  const buttonLabel = item.button_text || item.buttonText || 'Müraciət et'
 
-  const [activeModal, setActiveModal] = useState(null) // 'details' | 'apply' | 'edit' | 'saved' | 'confirmDelete' | null
+  const [activeModal, setActiveModal] = useState(null) // 'details' | 'apply' | 'authPrompt' | 'edit' | 'saved' | 'confirmDelete' | null
   const [copied, setCopied] = useState(false)
-  const [applied, setApplied] = useState(false)
+  const [appliedLocal, setAppliedLocal] = useState(false)
+  const applied = Boolean(hasApplied || appliedLocal)
   const [submitting, setSubmitting] = useState(false)
   const [actionError, setActionError] = useState('')
   const [applyNote, setApplyNote] = useState('')
@@ -93,6 +105,16 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeModal])
+
+  const openApplyFlow = () => {
+    setActionError('')
+    if (isOwner || isClosed) return
+    if (!isAuthenticated) {
+      setActiveModal('authPrompt')
+      return
+    }
+    setActiveModal('apply')
+  }
 
   const openEditModal = () => {
     setEditForm({
@@ -126,9 +148,33 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
     }
   }
 
-  const handleApplySubmit = (e) => {
+  const handleApplySubmit = async (e) => {
     e.preventDefault()
-    setApplied(true)
+    if (!isAuthenticated) {
+      setActiveModal('authPrompt')
+      return
+    }
+
+    setSubmitting(true)
+    setActionError('')
+    try {
+      await applyToSkill(item.id, applyNote)
+      setAppliedLocal(true)
+      onApplied?.(item.id)
+      window.dispatchEvent(new CustomEvent('fifsspace:notifications-refresh'))
+    } catch (err) {
+      if (err?.status === 401) {
+        logout()
+        setActiveModal('authPrompt')
+      } else if (err?.status === 409 && (err.message || '').includes('artıq')) {
+        setAppliedLocal(true)
+        onApplied?.(item.id)
+      } else {
+        setActionError(err.message || uiMessages.error.submission.message)
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const handleEditSubmit = async (e) => {
@@ -187,7 +233,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
   return (
     <>
       <article className="group flex h-full flex-col rounded-2xl border border-primary/25 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-md">
-        {/* Inset Gradient Banner (zero text overlap) */}
+        {/* Inset Gradient Banner */}
         <div className="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-dark via-primary to-primary-80">
           <div
             aria-hidden="true"
@@ -204,7 +250,6 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
 
         {/* Card Content */}
         <div className="flex flex-1 flex-col pt-4">
-          {/* Category + Work Format Pills */}
           <div className="flex flex-wrap items-center gap-2">
             {categoryName && (
               <span className="inline-flex items-center rounded-lg border border-primary/35 bg-light/55 px-3 py-1 text-xs font-semibold text-dark">
@@ -214,6 +259,11 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             {workFormat && (
               <span className="inline-flex items-center rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/20">
                 {workFormat}
+              </span>
+            )}
+            {isClosed && (
+              <span className="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600">
+                Bağlı
               </span>
             )}
           </div>
@@ -226,7 +276,6 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             {item.description}
           </p>
 
-          {/* Required Skills Tags */}
           {requiredSkills.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {requiredSkills.slice(0, 4).map((tag) => (
@@ -240,7 +289,6 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             </div>
           )}
 
-          {/* Metadata: Location, Commitment, Author */}
           <div className="mt-3.5 space-y-1 border-t border-primary/10 pt-3 text-xs text-dark/70">
             {locationText && (
               <div className="flex items-center gap-1.5">
@@ -264,20 +312,30 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
 
           {/* Card Footer Actions */}
           <div className="mt-auto flex items-center gap-2 pt-4">
-            <button
-              type="button"
-              onClick={() => {
-                setActionError('')
-                setActiveModal('apply')
-              }}
-              className={`flex-1 cursor-pointer rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
-                applied
-                  ? 'border border-primary/35 bg-light text-dark hover:bg-light/80'
-                  : 'bg-primary text-white hover:bg-dark'
-              }`}
-            >
-              {applied ? uiMessages.success.application_sent.title : buttonLabel}
-            </button>
+            {isOwner ? (
+              <Link
+                to="/profile?tab=incoming"
+                className="flex-1 rounded-xl border border-primary/30 bg-surface px-3.5 py-2.5 text-center text-xs font-semibold text-dark transition-colors hover:bg-light/55 sm:text-sm"
+              >
+                Müraciətlərə bax
+              </Link>
+            ) : isClosed ? (
+              <span className="flex-1 rounded-xl border border-dark/15 bg-surface px-3.5 py-2.5 text-center text-xs font-semibold text-dark/55 sm:text-sm">
+                Elan bağlanıb
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={openApplyFlow}
+                className={`flex-1 cursor-pointer rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+                  applied
+                    ? 'border border-primary/35 bg-light text-dark hover:bg-light/80'
+                    : 'bg-primary text-white hover:bg-dark'
+                }`}
+              >
+                {applied ? 'Müraciət göndərilib' : 'Müraciət et'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -443,7 +501,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
               </div>
 
               <div className="flex items-center justify-end gap-3 border-t border-primary/10 pt-4">
-                {isOwner && (
+                {isOwner ? (
                   <button
                     type="button"
                     onClick={openEditModal}
@@ -451,21 +509,68 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                   >
                     Redaktə et
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setActiveModal('apply')}
-                  className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-                >
-                  {buttonLabel}
-                </button>
+                ) : !isClosed ? (
+                  <button
+                    type="button"
+                    onClick={openApplyFlow}
+                    className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
+                  >
+                    {applied ? 'Müraciət göndərilib' : 'Müraciət et'}
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Application / Contact Modal ("Müraciət et" / "Komandaya qoşul" / "Layihəyə qoşul") */}
+      {/* Auth Prompt Modal for Unauthenticated Visitors */}
+      {activeModal === 'authPrompt' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setActiveModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-primary/25 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <LogIn className="mt-0.5 h-6 w-6 shrink-0 text-primary" />
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  Hesaba daxil olun
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-dark/75">
+                  Bu elana müraciət göndərmək üçün FİFSSPACE hesabınıza daxil olmalısınız.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-surface"
+              >
+                Ləğv et
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate('/login', { state: { from: location.pathname } })
+                }
+                className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
+              >
+                Daxil ol
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Application Modal ("Müraciət et") */}
       {activeModal === 'apply' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
@@ -480,7 +585,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
             <div className="flex items-start justify-between gap-4 border-b border-primary/15 bg-surface px-6 py-4">
               <div>
                 <h3 className="font-heading text-lg font-bold text-dark">
-                  {buttonLabel}
+                  Müraciət et
                 </h3>
                 <p className="mt-0.5 text-xs text-dark/70">{item.title}</p>
               </div>
@@ -519,16 +624,32 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveModal(null)}
-                    className="w-full cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-dark"
-                  >
-                    Bağla
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <Link
+                      to="/profile?tab=outgoing"
+                      onClick={() => setActiveModal(null)}
+                      className="flex-1 rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-center text-sm font-semibold text-dark transition-colors hover:bg-surface"
+                    >
+                      Müraciətlərimə bax
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="flex-1 cursor-pointer rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+                    >
+                      Bağla
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={handleApplySubmit} className="space-y-4">
+                  {actionError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                      <span>{actionError}</span>
+                    </div>
+                  )}
+
                   <div className="rounded-xl border border-primary/15 bg-surface p-3.5 text-xs text-dark/80">
                     <p className="font-semibold text-dark">Elan müəllifi ilə əlaqə:</p>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -547,10 +668,11 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
 
                   <div>
                     <label className="block text-sm font-medium text-dark">
-                      Qısa müraciət qeydiniz (istəyə bağlı)
+                      Qısa müraciət mesajınız (istəyə bağlı)
                     </label>
                     <textarea
                       rows={3}
+                      maxLength={1000}
                       value={applyNote}
                       onChange={(e) => setApplyNote(e.target.value)}
                       placeholder="Təcrübəniz, bacarıqlarınız və əməkdaşlıq marağınız barədə qısa qeyd yazın..."
@@ -568,9 +690,10 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
                     </button>
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+                      disabled={submitting}
+                      className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark disabled:opacity-60"
                     >
-                      Təsdiqlə
+                      {submitting ? 'Göndərilir...' : 'Müraciət göndər'}
                     </button>
                   </div>
                 </form>
@@ -580,7 +703,7 @@ function SkillCard({ skill, onUpdated, onDeleted, ...rest }) {
         </div>
       )}
 
-      {/* Saved Confirmation Modal (uiMessages.success.saved) */}
+      {/* Saved Confirmation Modal */}
       {activeModal === 'saved' && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"

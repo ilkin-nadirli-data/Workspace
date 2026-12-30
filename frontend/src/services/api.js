@@ -176,6 +176,12 @@ export function getSkillById(skillId) {
   })
 }
 
+export function getMySkills() {
+  return apiRequest('/skills/me', {
+    method: 'GET',
+  })
+}
+
 export function createSkill(payload) {
   return apiRequest('/skills', {
     method: 'POST',
@@ -190,9 +196,64 @@ export function updateSkill(skillId, payload) {
   })
 }
 
+export function toggleOwnSkillStatus(skillId, status) {
+  return apiRequest(`/skills/${skillId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(status ? { status } : {}),
+  })
+}
+
 export function deleteSkill(skillId) {
   return apiRequest(`/skills/${skillId}`, {
     method: 'DELETE',
+  })
+}
+
+// --- Skill Applications Endpoints ---
+
+export function applyToSkill(skillId, message = '') {
+  return apiRequest(`/skills/${skillId}/apply`, {
+    method: 'POST',
+    body: JSON.stringify({ message: message ? message.trim() : null }),
+  })
+}
+
+export function getMyApplications() {
+  return apiRequest('/applications/me', {
+    method: 'GET',
+  })
+}
+
+export function getIncomingApplications() {
+  return apiRequest('/applications/incoming', {
+    method: 'GET',
+  })
+}
+
+export function updateApplicationStatus(appId, status) {
+  return apiRequest(`/applications/${appId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+// --- Notifications Endpoints ---
+
+export function getNotifications(limit = 30) {
+  return apiRequest(`/notifications?limit=${encodeURIComponent(limit)}`, {
+    method: 'GET',
+  })
+}
+
+export function markNotificationRead(notifId) {
+  return apiRequest(`/notifications/${notifId}/read`, {
+    method: 'PATCH',
+  })
+}
+
+export function markAllNotificationsRead() {
+  return apiRequest('/notifications/read-all', {
+    method: 'PATCH',
   })
 }
 
@@ -234,6 +295,18 @@ export function getEventById(eventId) {
 export function registerForEvent(eventId) {
   return apiRequest(`/events/${eventId}/register`, {
     method: 'POST',
+  })
+}
+
+export function getMyRegisteredEvents() {
+  return apiRequest('/events/me', {
+    method: 'GET',
+  })
+}
+
+export function cancelEventRegistration(eventId) {
+  return apiRequest(`/events/${eventId}/register`, {
+    method: 'DELETE',
   })
 }
 

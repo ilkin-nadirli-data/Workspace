@@ -76,6 +76,36 @@ def list_events(
     return [serialize_event(ev) for ev in events]
 
 
+@router.get("/me", response_model=List[schemas.UserRegisteredEventItem])
+def list_my_registered_events(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    regs = (
+        db.query(models.EventRegistration)
+        .options(
+            selectinload(models.EventRegistration.event).selectinload(
+                models.Event.registrations
+            )
+        )
+        .filter(models.EventRegistration.user_id == current_user.id)
+        .order_by(
+            models.EventRegistration.created_at.desc(),
+            models.EventRegistration.id.desc(),
+        )
+        .all()
+    )
+    return [
+        schemas.UserRegisteredEventItem(
+            registration_id=reg.id,
+            registered_at=reg.created_at,
+            event=serialize_event(reg.event),
+        )
+        for reg in regs
+        if reg.event is not None
+    ]
+
+
 @router.get("/{event_id}", response_model=schemas.EventResponse)
 def get_event(event_id: int, db: Session = Depends(get_db)):
     event = (
@@ -206,3 +236,31 @@ def register_for_event(
         user_id=current_user.id,
         created_at=registration.created_at,
     )
+
+
+@router.delete("/{event_id}/register")
+def cancel_event_registration(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    reg = (
+        db.query(models.EventRegistration)
+        .filter(
+            models.EventRegistration.user_id == current_user.id,
+            models.EventRegistration.event_id == event_id,
+        )
+        .first()
+    )
+    if not reg:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bu tədbir üzrə aktiv qeydiyyatınız tapılmadı.",
+        )
+
+    db.delete(reg)
+    db.commit()
+    return {
+        "message": "Tədbir qeydiyyatınız ləğv edildi.",
+        "event_id": event_id,
+    }

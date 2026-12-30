@@ -234,6 +234,88 @@ class EventRegistrationResponse(BaseModel):
     created_at: datetime
 
 
+class UserRegisteredEventItem(BaseModel):
+    registration_id: int
+    registered_at: datetime
+    event: EventResponse
+
+
+# --- Stage 2: Skill Applications & Notifications Schemas ---
+
+class ApplicationCreate(BaseModel):
+    message: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ApplicationStatusUpdate(BaseModel):
+    status: Literal["accepted", "rejected"]
+
+
+class ApplicantBrief(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    faculty: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ApplicationSkillBrief(BaseModel):
+    id: int
+    title: str
+    category: str
+    status: str
+    contact_info: str
+    user_id: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OutgoingApplicationResponse(BaseModel):
+    id: int
+    skill_id: int
+    applicant_id: int
+    message: Optional[str] = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    skill_title: str
+    skill_category: str
+    skill_status: str
+    skill_contact_info: Optional[str] = None
+    skill_owner_name: Optional[str] = None
+
+
+class IncomingApplicationResponse(BaseModel):
+    id: int
+    skill_id: int
+    applicant_id: int
+    message: Optional[str] = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    skill_title: str
+    skill_category: str
+    applicant: ApplicantBrief
+
+
+class NotificationResponse(BaseModel):
+    id: int
+    user_id: int
+    type: str
+    title: str
+    message: str
+    link: Optional[str] = None
+    is_read: bool = False
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NotificationListResponse(BaseModel):
+    unread_count: int
+    notifications: List[NotificationResponse]
+
+
 # --- Admin Dashboard Schemas ---
 
 class StatusTogglePayload(BaseModel):

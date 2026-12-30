@@ -88,6 +88,18 @@ class User(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    applications = relationship(
+        "Application",
+        back_populates="applicant",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    notifications = relationship(
+        "Notification",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     audit_logs = relationship(
         "AuditLog",
         back_populates="admin",
@@ -130,6 +142,85 @@ class Skill(Base):
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     owner = relationship("User", back_populates="skills")
+    applications = relationship(
+        "Application",
+        back_populates="skill",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class Application(Base):
+    __tablename__ = "applications"
+    __table_args__ = (
+        UniqueConstraint(
+            "skill_id", "applicant_id", name="uq_skill_applicant_application"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'rejected')",
+            name="ck_applications_status",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    skill_id = Column(
+        Integer,
+        ForeignKey("skills.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    applicant_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    message = Column(Text, nullable=True)
+    status = Column(
+        String(20),
+        nullable=False,
+        default="pending",
+        server_default="pending",
+        index=True,
+    )
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    skill = relationship("Skill", back_populates="applications")
+    applicant = relationship("User", back_populates="applications")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    type = Column(String(50), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    link = Column(String(255), nullable=True)
+    is_read = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa_false(),
+        index=True,
+    )
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+    user = relationship("User", back_populates="notifications")
 
 
 class Event(Base):

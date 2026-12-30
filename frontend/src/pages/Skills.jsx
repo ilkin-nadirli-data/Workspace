@@ -7,7 +7,8 @@ import {
   skillCategories,
   uiMessages,
 } from '../data/mockData'
-import { getSkills } from '../services/api'
+import { useAuth } from '../context/useAuth'
+import { getMyApplications, getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 
 const workFormatOptions = ['Hamısı', 'Əyani', 'Onlayn', 'Hibrid']
@@ -23,6 +24,7 @@ function resolveInitialCategory(paramValue) {
 }
 
 function Skills() {
+  const { isAuthenticated, token } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [inputValue, setInputValue] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -32,9 +34,24 @@ function Skills() {
   const [selectedFormat, setSelectedFormat] = useState('Hamısı')
 
   const [skills, setSkills] = useState([])
+  const [appliedSkillIds, setAppliedSkillIds] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+
+  useEffect(() => {
+    if (!isAuthenticated || !token) return
+    let active = true
+    getMyApplications()
+      .then((apps) => {
+        if (!active || !Array.isArray(apps)) return
+        setAppliedSkillIds(new Set(apps.map((a) => a.skill_id)))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, token])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -330,6 +347,10 @@ function Skills() {
             <SkillCard
               key={item.id}
               skill={item}
+              hasApplied={isAuthenticated && appliedSkillIds.has(item.id)}
+              onApplied={(skillId) =>
+                setAppliedSkillIds((prev) => new Set([...prev, skillId]))
+              }
               onUpdated={handleSkillUpdated}
               onDeleted={handleSkillDeleted}
             />

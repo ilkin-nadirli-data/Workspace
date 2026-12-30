@@ -25,6 +25,7 @@ from auth import (
 from clean_demo import clean_demo_data
 from database import get_db
 from routers.events import serialize_event
+from routers.notifications import create_notification
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
@@ -222,6 +223,16 @@ def admin_update_skill(
         details=f"Bacarıq elanı redaktə edildi: '{skill.title}' ({', '.join(changed_fields)})",
     )
 
+    if skill.user_id != current_admin.id:
+        create_notification(
+            db=db,
+            user_id=skill.user_id,
+            notif_type="admin_edit",
+            title="Elanınızda dəyişiklik edildi",
+            message=f"\"{skill.title}\" elanınızda administrator tərəfindən düzəliş edildi.",
+            link="/profile?tab=skills",
+        )
+
     try:
         db.commit()
         db.refresh(skill)
@@ -268,6 +279,27 @@ def admin_toggle_skill_status(
         target_id=str(skill.id),
         details=f"Bacarıq elanı statusu dəyişdirildi: '{skill.title}' ({prev_status} → {next_status})",
     )
+
+    if skill.user_id != current_admin.id:
+        status_title = (
+            "Elanınız bağlandı"
+            if next_status == "closed"
+            else "Elanınız yenidən aktivləşdirildi"
+        )
+        status_msg = (
+            f"\"{skill.title}\" elanınız administrator tərəfindən bağlandı."
+            if next_status == "closed"
+            else f"\"{skill.title}\" elanınız administrator tərəfindən yenidən aktiv edildi."
+        )
+        create_notification(
+            db=db,
+            user_id=skill.user_id,
+            notif_type="admin_edit",
+            title=status_title,
+            message=status_msg,
+            link="/profile?tab=skills",
+        )
+
     db.commit()
     db.refresh(skill)
     return skill
@@ -286,6 +318,7 @@ def admin_delete_skill(
             detail="Elan tapılmadı.",
         )
 
+    owner_id = skill.user_id
     title_snapshot = skill.title
     db.delete(skill)
     log_admin_action(
@@ -296,6 +329,17 @@ def admin_delete_skill(
         target_id=str(skill_id),
         details=f"Bacarıq elanı silindi: '{title_snapshot}'",
     )
+
+    if owner_id != current_admin.id:
+        create_notification(
+            db=db,
+            user_id=owner_id,
+            notif_type="admin_edit",
+            title="Elanınız silindi",
+            message=f"\"{title_snapshot}\" elanınız administrator tərəfindən silindi.",
+            link="/profile?tab=skills",
+        )
+
     db.commit()
     return {"message": "Elan uğurla silindi.", "id": skill_id}
 
@@ -414,6 +458,17 @@ def admin_update_event(
         target_id=str(event.id),
         details=f"Tədbir redaktə edildi: '{event.title}' ({', '.join(changed_fields)})",
     )
+
+    for reg in event.registrations or []:
+        if reg.user_id != current_admin.id:
+            create_notification(
+                db=db,
+                user_id=reg.user_id,
+                notif_type="event_update",
+                title="Tədbir məlumatları yeniləndi",
+                message=f"Qeydiyyatdan keçdiyiniz \"{event.title}\" tədbirinin detalları yeniləndi.",
+                link="/profile?tab=events",
+            )
     try:
         db.commit()
         db.refresh(event)

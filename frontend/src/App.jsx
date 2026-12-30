@@ -8,6 +8,7 @@ import Events from './pages/Events'
 import PostAd from './pages/PostAd'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import Profile from './pages/Profile'
 import AdminDashboard from './pages/AdminDashboard'
 
 function App() {
@@ -24,6 +25,7 @@ function App() {
               <Route path="/post" element={<PostAd />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/profile" element={<Profile />} />
               <Route path="/admin" element={<AdminDashboard />} />
             </Routes>
           </main>

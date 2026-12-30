@@ -58,6 +58,20 @@ def list_skills(
     return query.order_by(models.Skill.created_at.desc(), models.Skill.id.desc()).all()
 
 
+@router.get("/me", response_model=List[schemas.SkillResponse])
+def list_my_skills(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    return (
+        db.query(models.Skill)
+        .options(joinedload(models.Skill.owner))
+        .filter(models.Skill.user_id == current_user.id)
+        .order_by(models.Skill.created_at.desc(), models.Skill.id.desc())
+        .all()
+    )
+
+
 @router.get("/{skill_id}", response_model=schemas.SkillResponse)
 def get_skill(skill_id: int, db: Session = Depends(get_db)):
     skill = (
@@ -159,6 +173,40 @@ def update_skill(
             status_code=status.HTTP_409_CONFLICT,
             detail="Elan yenilənərkən verilənlər bazası ziddiyyəti baş verdi.",
         )
+    return skill
+
+
+@router.patch("/{skill_id}/status", response_model=schemas.SkillResponse)
+def toggle_own_skill_status(
+    skill_id: int,
+    payload: Optional[schemas.StatusTogglePayload] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    skill = (
+        db.query(models.Skill)
+        .options(joinedload(models.Skill.owner))
+        .filter(models.Skill.id == skill_id)
+        .first()
+    )
+    if not skill:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Elan tapılmadı.",
+        )
+    if skill.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnız öz elanınızın statusunu dəyişə bilərsiniz.",
+        )
+
+    if payload and payload.status:
+        skill.status = payload.status
+    else:
+        skill.status = "closed" if skill.status == "active" else "active"
+
+    db.commit()
+    db.refresh(skill)
     return skill
 
 

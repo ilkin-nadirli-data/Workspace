@@ -9,14 +9,16 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
     """
     Idempotently apply schema additions to pre-existing PostgreSQL (Supabase)
     or SQLite databases without dropping or corrupting existing rows.
+    Note: `Base.metadata.create_all(bind=engine)` runs prior to this function
+    and creates any brand-new tables (`audit_logs`, `applications`, `notifications`).
     """
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
+    bool_false = "0" if is_sqlite else "FALSE"
+    ts_type = "DATETIME" if is_sqlite else "TIMESTAMPTZ"
 
     if "users" in existing_tables:
         user_cols = {col["name"] for col in inspector.get_columns("users")}
-        bool_false = "0" if is_sqlite else "FALSE"
-        ts_type = "DATETIME" if is_sqlite else "TIMESTAMPTZ"
 
         alter_statements = []
         if "username" not in user_cols:
@@ -45,7 +47,6 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
             except Exception as exc:
                 logger.warning("User column migration skipped (%s): %s", stmt, exc)
 
-        # Ensure unique index on username exists cleanly (supports NULLs in both PG & SQLite)
         try:
             with engine.begin() as conn:
                 conn.execute(
@@ -56,6 +57,54 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
                 )
         except Exception as exc:
             logger.debug("Index creation note on users.username: %s", exc)
+
+    # Ensure Stage 2 columns/indexes exist if applications or notifications pre-existed
+    if "applications" in existing_tables:
+        app_cols = {col["name"] for col in inspector.get_columns("applications")}
+        if "updated_at" not in app_cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE applications ADD COLUMN updated_at {ts_type} "
+                            "DEFAULT CURRENT_TIMESTAMP"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("applications.updated_at migration skipped: %s", exc)
+
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_applications_skill_applicant_unique "
+                        "ON applications (skill_id, applicant_id)"
+                    )
+                )
+        except Exception as exc:
+            logger.debug("Index note on applications: %s", exc)
+
+    if "notifications" in existing_tables:
+        notif_cols = {col["name"] for col in inspector.get_columns("notifications")}
+        if "link" not in notif_cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text("ALTER TABLE notifications ADD COLUMN link VARCHAR(255)")
+                    )
+            except Exception as exc:
+                logger.warning("notifications.link migration skipped: %s", exc)
+        if "is_read" not in notif_cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE notifications ADD COLUMN is_read BOOLEAN "
+                            f"NOT NULL DEFAULT {bool_false}"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("notifications.is_read migration skipped: %s", exc)
 
     # On PostgreSQL, ensure events.ck_events_status allows 'active' alongside 'upcoming' and 'closed'
     if not is_sqlite and "events" in existing_tables:
