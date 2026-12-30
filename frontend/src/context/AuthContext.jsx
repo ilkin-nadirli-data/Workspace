@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
       })
       .catch((err) => {
         if (!active) return
-        if (err?.status === 401) {
+        if (err?.status === 401 || err?.status === 403) {
           clearStoredAuth()
           setToken(null)
           setUser(null)

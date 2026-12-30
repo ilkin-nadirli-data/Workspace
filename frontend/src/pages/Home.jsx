@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, PlusCircle, Code2, Rocket, Cpu, Layers, AlertCircle } from 'lucide-react'
+import {
+  ArrowRight,
+  PlusCircle,
+  Code2,
+  Rocket,
+  Cpu,
+  Layers,
+  AlertCircle,
+  Calendar,
+} from 'lucide-react'
 import {
   allSkillFilterCategories,
   eventCategories,
@@ -297,10 +306,23 @@ function Home() {
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-primary/30 bg-surface p-10 text-center">
-            <p className="font-heading text-base font-semibold text-dark">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
+              <Layers className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 font-heading text-lg font-bold text-dark">
               Hələ elan yerləşdirilməyib
+            </h3>
+            <p className="mt-1.5 max-w-md text-sm leading-relaxed text-dark/70">
+              Hazırda platformada aktiv bacarıq və ya layihə elanı yoxdur. Yeni elan əlavə edərək komanda yoldaşları tapa bilərsiniz.
             </p>
+            <Link
+              to="/post"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Elan yarat</span>
+            </Link>
           </div>
         )}
       </section>
@@ -341,13 +363,23 @@ function Home() {
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-primary/30 bg-surface p-10 text-center">
-            <p className="font-heading text-base font-semibold text-dark">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
+              <Calendar className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 font-heading text-lg font-bold text-dark">
               {uiMessages.empty.no_events.title}
-            </p>
-            <p className="mt-1 text-sm text-dark/70">
+            </h3>
+            <p className="mt-1.5 max-w-md text-sm leading-relaxed text-dark/70">
               {uiMessages.empty.no_events.message}
             </p>
+            <Link
+              to="/post"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Elan yarat</span>
+            </Link>
           </div>
         )}
       </section>

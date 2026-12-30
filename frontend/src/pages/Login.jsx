@@ -27,10 +27,11 @@ function Login() {
 
   const validate = (values) => {
     const nextErrors = {}
+    const trimmedIdentifier = values.email.trim()
 
-    if (!values.email.trim()) {
+    if (!trimmedIdentifier) {
       nextErrors.email = 'E-poçt ünvanı daxil edilməlidir.'
-    } else if (!isValidQuEmail(values.email)) {
+    } else if (trimmedIdentifier.includes('@') && !isValidQuEmail(trimmedIdentifier)) {
       nextErrors.email =
         'Yalnız @qu.edu.az universitet e-poçtu ilə giriş mümkündür (məsələn: numune@qu.edu.az).'
     }
@@ -66,11 +67,21 @@ function Login() {
     setErrors({})
     setSubmitting(true)
     try {
-      await login({
-        email: formData.email.trim().toLowerCase(),
+      const rawIdentifier = formData.email.trim()
+      const loginPayload = {
+        email: rawIdentifier.includes('@')
+          ? rawIdentifier.toLowerCase()
+          : rawIdentifier,
         password: formData.password,
-      })
-      navigate(redirectTo, { replace: true })
+      }
+      const data = await login(loginPayload)
+
+      if (data?.user?.is_admin) {
+        const target = location.state?.from || '/admin'
+        navigate(target, { replace: true })
+      } else {
+        navigate(redirectTo, { replace: true })
+      }
     } catch (err) {
       setServerError(
         err.message || 'E-poçt ünvanı və ya şifrə yanlışdır.'
@@ -161,7 +172,9 @@ function Login() {
             <input
               id="loginEmail"
               name="email"
-              type="email"
+              type="text"
+              inputMode="email"
+              autoComplete="username"
               value={formData.email}
               onChange={handleChange}
               placeholder="numune@qu.edu.az"
@@ -189,6 +202,7 @@ function Login() {
               id="loginPassword"
               name="password"
               type="password"
+              autoComplete="current-password"
               value={formData.password}
               onChange={handleChange}
               placeholder="Şifrənizi daxil edin"

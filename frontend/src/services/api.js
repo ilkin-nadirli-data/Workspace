@@ -230,3 +230,137 @@ export function registerForEvent(eventId) {
     method: 'POST',
   })
 }
+
+// --- Admin Dashboard Endpoints ---
+
+export function getAdminAnalytics(days = 14) {
+  return apiRequest(`/admin/analytics?days=${encodeURIComponent(days)}`, {
+    method: 'GET',
+  })
+}
+
+export function getAdminSkills(search = '', status = 'all') {
+  const params = new URLSearchParams()
+  if (search && search.trim()) params.set('search', search.trim())
+  if (status) params.set('status', status)
+  const qs = params.toString()
+  return apiRequest(`/admin/skills${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  })
+}
+
+export function adminUpdateSkill(skillId, payload) {
+  return apiRequest(`/admin/skills/${skillId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function adminToggleSkillStatus(skillId, status) {
+  return apiRequest(`/admin/skills/${skillId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(status ? { status } : {}),
+  })
+}
+
+export function adminDeleteSkill(skillId) {
+  return apiRequest(`/admin/skills/${skillId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getAdminEvents(search = '', status = 'all') {
+  const params = new URLSearchParams()
+  if (search && search.trim()) params.set('search', search.trim())
+  if (status) params.set('status', status)
+  const qs = params.toString()
+  return apiRequest(`/admin/events${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  })
+}
+
+export function adminCreateEvent(payload) {
+  return apiRequest('/admin/events', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function adminUpdateEvent(eventId, payload) {
+  return apiRequest(`/admin/events/${eventId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function adminToggleEventStatus(eventId, status) {
+  return apiRequest(`/admin/events/${eventId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(status ? { status } : {}),
+  })
+}
+
+export function adminDeleteEvent(eventId) {
+  return apiRequest(`/admin/events/${eventId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getAdminUsers(search = '', status = 'all') {
+  const params = new URLSearchParams()
+  if (search && search.trim()) params.set('search', search.trim())
+  if (status) params.set('status', status)
+  const qs = params.toString()
+  return apiRequest(`/admin/users${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  })
+}
+
+export function adminToggleUserBlock(userId) {
+  return apiRequest(`/admin/users/${userId}/block`, {
+    method: 'PATCH',
+  })
+}
+
+export function adminDeleteUser(userId) {
+  return apiRequest(`/admin/users/${userId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getSuperAdminAdmins() {
+  return apiRequest('/admin/admins', {
+    method: 'GET',
+  })
+}
+
+export function superAdminToggleAdminStatus(adminId) {
+  return apiRequest(`/admin/admins/${adminId}/status`, {
+    method: 'PATCH',
+  })
+}
+
+export function getAdminAuditLogs({
+  action = '',
+  adminUsername = '',
+  search = '',
+  limit = 150,
+} = {}) {
+  const params = new URLSearchParams()
+  if (action && action !== 'all') params.set('action', action)
+  if (adminUsername && adminUsername !== 'all') {
+    params.set('admin_username', adminUsername)
+  }
+  if (search && search.trim()) params.set('search', search.trim())
+  if (limit) params.set('limit', String(limit))
+  const qs = params.toString()
+  return apiRequest(`/admin/audit-logs${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  })
+}
+
+export function adminCleanDemoData() {
+  return apiRequest('/admin/clean-demo', {
+    method: 'POST',
+  })
+}

@@ -34,7 +34,7 @@ class UserRegister(BaseModel):
 
 
 class UserLogin(BaseModel):
-    email: str = Field(..., min_length=5, max_length=255)
+    email: str = Field(..., min_length=2, max_length=255)
     password: str = Field(..., min_length=1, max_length=128)
 
 
@@ -42,7 +42,12 @@ class UserResponse(BaseModel):
     id: int
     full_name: str
     email: str
+    username: Optional[str] = None
     faculty: str
+    role: str = "student"
+    is_admin: bool = False
+    is_blocked: bool = False
+    last_login_at: Optional[datetime] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -159,13 +164,38 @@ class EventCreate(BaseModel):
     registration_deadline: Optional[str] = Field(default=None, max_length=60)
     organizer: str = Field(..., min_length=2, max_length=200)
     button_text: str = Field(default="İştirak et", max_length=80)
-    status: Literal["upcoming", "closed"] = "upcoming"
+    status: Literal["active", "upcoming", "closed"] = "active"
     image_url: Optional[str] = Field(default=None, max_length=500)
     max_participants: Optional[int] = Field(default=None, ge=1)
 
     @field_validator("required_skills", mode="before")
     @classmethod
     def validate_event_skills(cls, value):
+        return parse_skills_list(value)
+
+
+class EventUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=3, max_length=255)
+    description: Optional[str] = Field(default=None, min_length=5)
+    category: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    required_skills: Optional[List[str]] = None
+    date: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    start_time: Optional[str] = Field(default=None, max_length=30)
+    end_time: Optional[str] = Field(default=None, max_length=30)
+    format: Optional[str] = Field(default=None, max_length=50)
+    location: Optional[str] = Field(default=None, min_length=2, max_length=255)
+    registration_deadline: Optional[str] = Field(default=None, max_length=60)
+    organizer: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    button_text: Optional[str] = Field(default=None, max_length=80)
+    status: Optional[Literal["active", "upcoming", "closed"]] = None
+    image_url: Optional[str] = Field(default=None, max_length=500)
+    max_participants: Optional[int] = Field(default=None, ge=1)
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def validate_optional_event_skills(cls, value):
+        if value is None:
+            return None
         return parse_skills_list(value)
 
 
@@ -183,7 +213,7 @@ class EventResponse(BaseModel):
     registration_deadline: Optional[str] = None
     organizer: str
     button_text: str = "İştirak et"
-    status: str = "upcoming"
+    status: str = "active"
     image_url: Optional[str] = None
     max_participants: Optional[int] = None
     created_at: datetime
@@ -202,3 +232,70 @@ class EventRegistrationResponse(BaseModel):
     event_id: int
     user_id: int
     created_at: datetime
+
+
+# --- Admin Dashboard Schemas ---
+
+class StatusTogglePayload(BaseModel):
+    status: Optional[Literal["active", "closed"]] = None
+
+
+class AdminUserItem(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    faculty: str
+    role: str = "student"
+    is_blocked: bool = False
+    skills_count: int = 0
+    registrations_count: int = 0
+    last_login_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class AdminAccountStatusItem(BaseModel):
+    id: int
+    username: str
+    role: str
+    is_blocked: bool = False
+    is_configured: bool = True
+    last_login_at: Optional[datetime] = None
+    created_at: datetime
+    actions_count: int = 0
+    last_action: Optional[str] = None
+    last_action_at: Optional[datetime] = None
+
+
+class AuditLogResponse(BaseModel):
+    id: int
+    admin_id: Optional[int] = None
+    admin_username: str
+    admin_role: str
+    action: str
+    target_type: str
+    target_id: Optional[str] = None
+    details: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AnalyticsTimeSeriesPoint(BaseModel):
+    date: str
+    label: str
+    users: int = 0
+    skills: int = 0
+    events: int = 0
+    registrations: int = 0
+
+
+class CategoryCountItem(BaseModel):
+    category: str
+    count: int
+
+
+class AdminAnalyticsResponse(BaseModel):
+    kpis: dict
+    timeseries: List[AnalyticsTimeSeriesPoint]
+    skill_categories: List[CategoryCountItem]
+    event_categories: List[CategoryCountItem]

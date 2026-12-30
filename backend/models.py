@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -8,6 +9,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false as sa_false,
 )
 from sqlalchemy.orm import relationship
 
@@ -49,8 +51,29 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     full_name = Column(String(150), nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=False)
+    username = Column(String(100), unique=True, index=True, nullable=True)
     hashed_password = Column(String(255), nullable=False)
     faculty = Column(String(200), nullable=False)
+    role = Column(
+        String(30),
+        nullable=False,
+        default="student",
+        server_default="student",
+        index=True,
+    )
+    is_admin = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa_false(),
+    )
+    is_blocked = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa_false(),
+    )
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     skills = relationship(
@@ -63,6 +86,11 @@ class User(Base):
         "EventRegistration",
         back_populates="user",
         cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    audit_logs = relationship(
+        "AuditLog",
+        back_populates="admin",
         passive_deletes=True,
     )
 
@@ -112,7 +140,7 @@ class Event(Base):
             name="ck_events_max_participants",
         ),
         CheckConstraint(
-            "status IN ('upcoming', 'closed')",
+            "status IN ('active', 'upcoming', 'closed')",
             name="ck_events_status",
         ),
     )
@@ -135,8 +163,8 @@ class Event(Base):
     status = Column(
         String(30),
         nullable=False,
-        default="upcoming",
-        server_default="upcoming",
+        default="active",
+        server_default="active",
         index=True,
     )
     image_url = Column(String(500), nullable=True)
@@ -149,3 +177,26 @@ class Event(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    admin_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    admin_username = Column(String(150), nullable=False, index=True)
+    admin_role = Column(String(30), nullable=False, default="admin")
+    action = Column(String(100), nullable=False, index=True)
+    target_type = Column(String(50), nullable=False, index=True)
+    target_id = Column(String(100), nullable=True)
+    details = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+    admin = relationship("User", back_populates="audit_logs")

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search, SearchX, PlusCircle, X, AlertCircle } from 'lucide-react'
+import { Search, SearchX, PlusCircle, X, AlertCircle, Layers } from 'lucide-react'
 import {
   allSkillFilterCategories,
   projectCategories,
@@ -338,21 +338,40 @@ function Skills() {
       ) : (
         <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-14 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
-            <SearchX className="h-6 w-6" />
+            {hasActiveFilters ? (
+              <SearchX className="h-6 w-6" />
+            ) : (
+              <Layers className="h-6 w-6" />
+            )}
           </div>
           <h2 className="mt-4 font-heading text-lg font-bold text-dark sm:text-xl">
-            {uiMessages.empty.no_search_results.title}
+            {hasActiveFilters
+              ? uiMessages.empty.no_search_results.title
+              : 'Hələ elan yerləşdirilməyib'}
           </h2>
           <p className="mt-1.5 max-w-md text-sm leading-relaxed text-dark/75">
-            {uiMessages.empty.no_search_results.message}
+            {hasActiveFilters
+              ? uiMessages.empty.no_search_results.message
+              : 'Hazırda platformada aktiv bacarıq və ya layihə elanı yoxdur. Yeni elan əlavə edərək komanda yoldaşları tapa bilərsiniz.'}
           </p>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="mt-5 cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-          >
-            {uiMessages.empty.no_search_results.action}
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              to="/post"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Elan yarat</span>
+            </Link>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="cursor-pointer rounded-xl border border-primary/30 bg-white px-5 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-light/45"
+              >
+                {uiMessages.empty.no_search_results.action}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -19,14 +19,13 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python seed.py
 uvicorn main:app --reload
 ```
 
 - **API Base URL:** `http://127.0.0.1:8000`
 - **Swagger UI Sənədləri:** `http://127.0.0.1:8000/docs`
 
-> Mühit dəyişənləri üçün `backend/.env.example` faylını `backend/.env` olaraq kopyalayıb `DATABASE_URL` və `SECRET_KEY` dəyərlərini tənzimləyə bilərsiniz.
+> Mühit dəyişənləri üçün `backend/.env.example` faylını `backend/.env` olaraq kopyalayıb `DATABASE_URL`, `SECRET_KEY` və admin dəyişənlərini (`SUPERADMIN_USER`, `SUPERADMIN_PASS`, `ADMIN_1_USER` və s.) tənzimləyə bilərsiniz. Server işə düşərkən demo məlumatlar **avtomatik doldurulmur** (təmiz baza). Demo məlumatları silmək üçün `python clean_demo.py` skriptindən və ya `CLEAN_DEMO_ON_STARTUP=true` mühit dəyişənindən istifadə edə bilərsiniz.
 
 ### 2. Frontend (`http://localhost:5173`)
 

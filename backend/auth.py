@@ -11,6 +11,7 @@ from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
 import models
+from admin_config import find_configured_admin
 from database import get_db
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
@@ -67,4 +68,62 @@ def get_current_user(
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if user is None:
         raise credentials_exception
+
+    if getattr(user, "is_blocked", False) and getattr(user, "role", "student") != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hesabınız bloklanıb və ya fəaliyyəti dayandırılıb.",
+        )
+
     return user
+
+
+def get_current_admin(
+    current_user: models.User = Depends(get_current_user),
+) -> models.User:
+    if not current_user.is_admin or current_user.role not in {"admin", "superadmin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu bölməyə giriş icazəniz yoxdur.",
+        )
+
+    configured = find_configured_admin(current_user.username or current_user.email)
+    if configured is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin sessiyası aktiv deyil.",
+        )
+
+    return current_user
+
+
+def get_current_superadmin(
+    current_admin: models.User = Depends(get_current_admin),
+) -> models.User:
+    if current_admin.role != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu əməliyyat yalnız Super Admin (İlkin) üçün əlçatandır.",
+        )
+    return current_admin
+
+
+def log_admin_action(
+    db: Session,
+    admin_user: models.User,
+    action: str,
+    target_type: str,
+    target_id: Optional[str] = None,
+    details: Optional[str] = None,
+) -> models.AuditLog:
+    entry = models.AuditLog(
+        admin_id=admin_user.id,
+        admin_username=admin_user.username or admin_user.full_name,
+        admin_role=admin_user.role or "admin",
+        action=action,
+        target_type=target_type,
+        target_id=str(target_id) if target_id is not None else None,
+        details=details,
+    )
+    db.add(entry)
+    return entry

@@ -5,9 +5,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import models  # noqa: F401 - ensures SQLAlchemy models are registered on Base
-from database import ACTIVE_DB_BACKEND, Base, engine
-from routers import auth, events, skills
-from seed import seed_database
+from admin_config import sync_all_configured_admins
+from auth import get_password_hash, verify_password
+from clean_demo import clean_demo_data
+from database import ACTIVE_DB_BACKEND, Base, IS_SQLITE, SessionLocal, engine
+from migrations import run_safe_migrations
+from routers import admin, auth, events, skills
 
 logger = logging.getLogger("fifsspace.main")
 
@@ -15,8 +18,23 @@ logger = logging.getLogger("fifsspace.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
+        # 1. Create any missing tables (including AuditLog) without automatic demo seeding
         Base.metadata.create_all(bind=engine)
-        seed_database()
+
+        # 2. Safely migrate pre-existing PostgreSQL (Supabase) / SQLite tables
+        run_safe_migrations(engine, IS_SQLITE)
+
+        # 3. Sync env-configured hidden admin accounts (if env vars are set)
+        db = SessionLocal()
+        try:
+            sync_all_configured_admins(db, get_password_hash, verify_password)
+        finally:
+            db.close()
+
+        # 4. Optional startup check to purge old demo/seed rows when CLEAN_DEMO_ON_STARTUP=true
+        if os.getenv("CLEAN_DEMO_ON_STARTUP", "").strip().lower() in {"1", "true", "yes"}:
+            cleaned = clean_demo_data(wipe_all_content=False)
+            logger.info("CLEAN_DEMO_ON_STARTUP executed successfully: %s", cleaned)
     except Exception as exc:
         logger.exception("Database initialization warning during startup: %s", exc)
     yield
@@ -25,7 +43,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="FİFSSPACE — Qarabağ Universiteti Tələbə Platforması API",
     description="FİFSSPACE — Qarabağ Universiteti tələbələri üçün bacarıq, layihə və tədbir platformasının FastAPI backend xidməti.",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -52,6 +70,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(skills.router)
 app.include_router(events.router)
+app.include_router(admin.router)
 
 
 @app.get("/", tags=["Health"])

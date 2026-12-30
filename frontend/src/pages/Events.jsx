@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Search, CalendarX2, X, RotateCcw, AlertCircle } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  Search,
+  CalendarX2,
+  X,
+  RotateCcw,
+  AlertCircle,
+  PlusCircle,
+} from 'lucide-react'
 import { eventCategories, uiMessages } from '../data/mockData'
 import { getEvents } from '../services/api'
 import EventCard from '../components/EventCard'
@@ -399,13 +406,24 @@ function Events() {
           <p className="mt-1.5 max-w-md text-sm leading-relaxed text-dark/75">
             {uiMessages.empty.no_events.message}
           </p>
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            className="mt-5 cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-          >
-            {uiMessages.empty.no_events.action}
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              to="/post"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Elan yarat</span>
+            </Link>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="cursor-pointer rounded-xl border border-primary/30 bg-white px-5 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-light/45"
+              >
+                {uiMessages.empty.no_events.action}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>
