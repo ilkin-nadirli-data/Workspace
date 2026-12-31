@@ -1,4 +1,6 @@
 import json
+import math
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
@@ -8,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 import models
 import schemas
 from auth import get_current_user
+from cache import invalidate_events_cache, public_cache
 from database import get_db
 
 router = APIRouter(prefix="/api/events", tags=["Events"])
@@ -36,7 +39,7 @@ def serialize_event(event: models.Event) -> schemas.EventResponse:
     )
 
 
-@router.get("", response_model=List[schemas.EventResponse])
+@router.get("", response_model=schemas.PaginatedEventsResponse)
 def list_events(
     search: Optional[str] = Query(
         default=None, description="Tədbirin adı, mövzusu və ya bacarıqlar üzrə axtarış"
@@ -49,11 +52,39 @@ def list_events(
         alias="format",
         description="Keçirilmə formatı üzrə filtr (Əyani, Onlayn, Hibrid)",
     ),
+    date_window: Optional[str] = Query(
+        default=None,
+        description="Tarix pəncərəsi (today, week, month, all)",
+    ),
+    sort: Optional[str] = Query(
+        default="date_asc",
+        description="Sıralama (date_asc, newest, title_asc)",
+    ),
+    page: int = Query(default=1, ge=1, description="Səhifə nömrəsi"),
+    page_size: int = Query(
+        default=12, ge=1, le=50, description="Səhifə ölçüsü (maksimum 50)"
+    ),
     db: Session = Depends(get_db),
 ):
-    query = db.query(models.Event).options(selectinload(models.Event.registrations))
+    cache_key = (
+        f"events:{(search or '').strip().lower()}|"
+        f"{(category or '').strip().lower()}|"
+        f"{(event_format or '').strip().lower()}|"
+        f"{(date_window or 'all').strip().lower()}|"
+        f"{(sort or 'date_asc').strip().lower()}|"
+        f"{page}|{page_size}"
+    )
+    cached = public_cache.get(cache_key)
+    if cached is not None:
+        return cached
 
-    if category and category.strip().lower() not in {"all", "hamısı", "bütün kateqoriyalar"}:
+    query = db.query(models.Event)
+
+    if category and category.strip().lower() not in {
+        "all",
+        "hamısı",
+        "bütün kateqoriyalar",
+    }:
         clean_cat = category.strip().lower()
         query = query.filter(func.lower(models.Event.category) == clean_cat)
 
@@ -72,8 +103,49 @@ def list_events(
             )
         )
 
-    events = query.order_by(models.Event.date.asc(), models.Event.id.asc()).all()
-    return [serialize_event(ev) for ev in events]
+    if date_window:
+        win = date_window.strip().lower()
+        today = datetime.now(timezone.utc).date()
+        if win in {"today", "bu gün"}:
+            today_iso = today.isoformat()
+            query = query.filter(models.Event.date.like(f"{today_iso}%"))
+        elif win in {"week", "bu həftə"}:
+            today_iso = today.isoformat()
+            week_iso = (today + timedelta(days=7)).isoformat()
+            query = query.filter(
+                models.Event.date >= today_iso,
+                models.Event.date <= f"{week_iso}\uffff",
+            )
+        elif win in {"month", "bu ay"}:
+            month_prefix = f"{today.year:04d}-{today.month:02d}"
+            query = query.filter(models.Event.date.like(f"{month_prefix}%"))
+
+    total = query.order_by(None).count()
+    total_pages = max(1, math.ceil(total / page_size)) if total else 1
+
+    sort_key = (sort or "date_asc").strip().lower()
+    if sort_key == "newest":
+        ordered = query.order_by(models.Event.created_at.desc(), models.Event.id.desc())
+    elif sort_key == "title_asc":
+        ordered = query.order_by(func.lower(models.Event.title).asc(), models.Event.id.asc())
+    else:
+        ordered = query.order_by(models.Event.date.asc(), models.Event.id.asc())
+
+    events = (
+        ordered.options(selectinload(models.Event.registrations))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    result = schemas.PaginatedEventsResponse(
+        items=[serialize_event(ev) for ev in events],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+    public_cache.set(cache_key, result, ttl=45.0)
+    return result
 
 
 @router.get("/me", response_model=List[schemas.UserRegisteredEventItem])
@@ -163,6 +235,7 @@ def create_event(
             status_code=status.HTTP_409_CONFLICT,
             detail="Tədbir yaradılarkən verilənlər bazası ziddiyyəti baş verdi.",
         )
+    invalidate_events_cache()
     return serialize_event(new_event)
 
 
@@ -230,6 +303,7 @@ def register_for_event(
             detail="Bu tədbir üçün qeydiyyatınız sistemdə mövcuddur. Yenidən müraciət etməyə ehtiyac yoxdur.",
         )
 
+    invalidate_events_cache()
     return schemas.EventRegistrationResponse(
         message="Tədbirdə iştirak üçün müraciətiniz qəbul edildi.",
         event_id=event_id,
@@ -260,6 +334,7 @@ def cancel_event_registration(
 
     db.delete(reg)
     db.commit()
+    invalidate_events_cache()
     return {
         "message": "Tədbir qeydiyyatınız ləğv edildi.",
         "event_id": event_id,

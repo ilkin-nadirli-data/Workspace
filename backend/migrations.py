@@ -121,3 +121,37 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
                 )
         except Exception as exc:
             logger.warning("PostgreSQL ck_events_status update skipped: %s", exc)
+
+    # Stage 3: Ensure performance indexes exist on frequently filtered/sorted columns
+    index_statements = [
+        ("users", "CREATE INDEX IF NOT EXISTS ix_users_created_at ON users (created_at)"),
+        ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_status ON skills (status)"),
+        ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_category ON skills (category)"),
+        ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_user_id ON skills (user_id)"),
+        ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_created_at ON skills (created_at)"),
+        ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_status_created_at ON skills (status, created_at)"),
+        ("events", "CREATE INDEX IF NOT EXISTS ix_events_status ON events (status)"),
+        ("events", "CREATE INDEX IF NOT EXISTS ix_events_category ON events (category)"),
+        ("events", "CREATE INDEX IF NOT EXISTS ix_events_date ON events (date)"),
+        ("events", "CREATE INDEX IF NOT EXISTS ix_events_created_at ON events (created_at)"),
+        ("event_registrations", "CREATE INDEX IF NOT EXISTS ix_event_registrations_user_id ON event_registrations (user_id)"),
+        ("event_registrations", "CREATE INDEX IF NOT EXISTS ix_event_registrations_event_id ON event_registrations (event_id)"),
+        ("event_registrations", "CREATE INDEX IF NOT EXISTS ix_event_registrations_created_at ON event_registrations (created_at)"),
+        ("applications", "CREATE INDEX IF NOT EXISTS ix_applications_skill_id ON applications (skill_id)"),
+        ("applications", "CREATE INDEX IF NOT EXISTS ix_applications_applicant_id ON applications (applicant_id)"),
+        ("applications", "CREATE INDEX IF NOT EXISTS ix_applications_status ON applications (status)"),
+        ("applications", "CREATE INDEX IF NOT EXISTS ix_applications_created_at ON applications (created_at)"),
+        ("notifications", "CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id)"),
+        ("notifications", "CREATE INDEX IF NOT EXISTS ix_notifications_is_read ON notifications (is_read)"),
+        ("notifications", "CREATE INDEX IF NOT EXISTS ix_notifications_created_at ON notifications (created_at)"),
+        ("notifications", "CREATE INDEX IF NOT EXISTS ix_notifications_user_unread ON notifications (user_id, is_read)"),
+    ]
+
+    refreshed_tables = set(inspect(engine).get_table_names())
+    for tbl_name, idx_sql in index_statements:
+        if tbl_name in refreshed_tables:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(idx_sql))
+            except Exception as exc:
+                logger.debug("Index creation note (%s): %s", idx_sql, exc)

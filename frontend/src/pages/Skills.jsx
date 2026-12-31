@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search, SearchX, PlusCircle, X, AlertCircle, Layers } from 'lucide-react'
+import {
+  Search,
+  SearchX,
+  PlusCircle,
+  X,
+  AlertCircle,
+  Layers,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react'
 import {
   allSkillFilterCategories,
   projectCategories,
@@ -11,6 +20,7 @@ import { useAuth } from '../context/useAuth'
 import { getMyApplications, getSkills } from '../services/api'
 import SkillCard from '../components/SkillCard'
 
+const PAGE_SIZE = 12
 const workFormatOptions = ['Hamısı', 'Əyani', 'Onlayn', 'Hibrid']
 
 function resolveInitialCategory(paramValue) {
@@ -23,6 +33,20 @@ function resolveInitialCategory(paramValue) {
   return byName ? byName.name : 'Hamısı'
 }
 
+function buildPageNumbers(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1)
+  }
+  const pages = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+  if (start > 2) pages.push('...')
+  for (let p = start; p <= end; p += 1) pages.push(p)
+  if (end < totalPages - 1) pages.push('...')
+  pages.push(totalPages)
+  return pages
+}
+
 function Skills() {
   const { isAuthenticated, token } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -32,8 +56,11 @@ function Skills() {
     resolveInitialCategory(searchParams.get('category'))
   )
   const [selectedFormat, setSelectedFormat] = useState('Hamısı')
+  const [page, setPage] = useState(1)
 
   const [skills, setSkills] = useState([])
+  const [totalSkills, setTotalSkills] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
   const [appliedSkillIds, setAppliedSkillIds] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -57,6 +84,7 @@ function Skills() {
     const timer = setTimeout(() => {
       setLoading(true)
       setError('')
+      setPage(1)
       setDebouncedSearch(inputValue)
     }, 250)
     return () => clearTimeout(timer)
@@ -67,10 +95,14 @@ function Skills() {
     const categoryParam = selectedCategory === 'Hamısı' ? '' : selectedCategory
     const formatParam = selectedFormat === 'Hamısı' ? '' : selectedFormat
 
-    getSkills(debouncedSearch, categoryParam, formatParam)
-      .then((data) => {
+    getSkills(debouncedSearch, categoryParam, formatParam, page, PAGE_SIZE, {
+      skipCache: reloadTick > 0,
+    })
+      .then((res) => {
         if (!active) return
-        setSkills(Array.isArray(data) ? data : [])
+        setSkills(res.items)
+        setTotalSkills(res.total)
+        setTotalPages(res.total_pages)
       })
       .catch((err) => {
         if (!active) return
@@ -82,7 +114,7 @@ function Skills() {
     return () => {
       active = false
     }
-  }, [debouncedSearch, selectedCategory, selectedFormat, reloadTick])
+  }, [debouncedSearch, selectedCategory, selectedFormat, page, reloadTick])
 
   const handleRetry = () => {
     setLoading(true)
@@ -94,12 +126,14 @@ function Skills() {
     e.preventDefault()
     setLoading(true)
     setError('')
+    setPage(1)
     setDebouncedSearch(inputValue)
   }
 
   const handleCategorySelect = (categoryName) => {
     setLoading(true)
     setError('')
+    setPage(1)
     setSelectedCategory(categoryName)
     if (categoryName === 'Hamısı') {
       searchParams.delete('category')
@@ -112,6 +146,7 @@ function Skills() {
   const handleFormatSelect = (fmt) => {
     setLoading(true)
     setError('')
+    setPage(1)
     setSelectedFormat(fmt)
   }
 
@@ -122,18 +157,29 @@ function Skills() {
     handleCategorySelect('Hamısı')
   }
 
+  const handlePageChange = (nextPage) => {
+    if (nextPage < 1 || nextPage > totalPages || nextPage === page) return
+    setLoading(true)
+    setError('')
+    setPage(nextPage)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const handleSkillUpdated = (updated) => {
     setSkills((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
   }
 
   const handleSkillDeleted = (deletedId) => {
     setSkills((prev) => prev.filter((s) => s.id !== deletedId))
+    setTotalSkills((prev) => Math.max(0, prev - 1))
   }
 
   const hasActiveFilters =
     Boolean(inputValue.trim()) ||
     selectedCategory !== 'Hamısı' ||
     selectedFormat !== 'Hamısı'
+
+  const pageButtons = buildPageNumbers(page, totalPages)
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
@@ -186,6 +232,7 @@ function Skills() {
                   onClick={() => {
                     setInputValue('')
                     setDebouncedSearch('')
+                    setPage(1)
                   }}
                   aria-label="Təmizlə"
                   className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-dark/55 transition-colors hover:bg-surface hover:text-dark"
@@ -228,7 +275,7 @@ function Skills() {
         </div>
       </form>
 
-      {/* Separated Skill & Project Category Pills (zero event categories mixed in) */}
+      {/* Separated Skill & Project Category Pills */}
       <div className="mt-5 space-y-3">
         <div>
           <p className="mb-2 text-xs font-semibold text-dark/70">
@@ -302,7 +349,11 @@ function Skills() {
 
       {/* Active Filter Summary */}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-dark/70">
-        <span>{loading ? 'Yüklənir...' : `Nəticələr: ${skills.length} elan`}</span>
+        <span>
+          {loading
+            ? 'Yüklənir...'
+            : `Nəticələr: ${totalSkills} elan${totalPages > 1 ? ` (Səhifə ${page} / ${totalPages})` : ''}`}
+        </span>
         {hasActiveFilters && (
           <button
             type="button"
@@ -331,7 +382,7 @@ function Skills() {
         </div>
       )}
 
-      {/* Loading Skeletons / Grid / Empty State */}
+      {/* Loading Skeletons / Grid / Pagination / Empty State */}
       {loading ? (
         <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((n) => (
@@ -342,20 +393,74 @@ function Skills() {
           ))}
         </div>
       ) : skills.length > 0 ? (
-        <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {skills.map((item) => (
-            <SkillCard
-              key={item.id}
-              skill={item}
-              hasApplied={isAuthenticated && appliedSkillIds.has(item.id)}
-              onApplied={(skillId) =>
-                setAppliedSkillIds((prev) => new Set([...prev, skillId]))
-              }
-              onUpdated={handleSkillUpdated}
-              onDeleted={handleSkillDeleted}
-            />
-          ))}
-        </div>
+        <>
+          <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {skills.map((item) => (
+              <SkillCard
+                key={item.id}
+                skill={item}
+                hasApplied={isAuthenticated && appliedSkillIds.has(item.id)}
+                onApplied={(skillId) =>
+                  setAppliedSkillIds((prev) => new Set([...prev, skillId]))
+                }
+                onUpdated={handleSkillUpdated}
+                onDeleted={handleSkillDeleted}
+              />
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Səhifələmə"
+              className="mt-10 flex flex-wrap items-center justify-center gap-2"
+            >
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => handlePageChange(page - 1)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>Əvvəlki</span>
+              </button>
+
+              {pageButtons.map((p, idx) =>
+                p === '...' ? (
+                  <span
+                    key={`ellipsis-${idx}`}
+                    className="px-2 text-sm font-medium text-dark/50"
+                  >
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => handlePageChange(p)}
+                    aria-current={p === page ? 'page' : undefined}
+                    className={`h-10 min-w-10 cursor-pointer rounded-xl px-3 text-xs font-semibold transition-colors sm:text-sm ${
+                      p === page
+                        ? 'bg-primary text-white shadow-2xs'
+                        : 'border border-primary/25 bg-white text-dark hover:bg-surface'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => handlePageChange(page + 1)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              >
+                <span>Növbəti</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </nav>
+          )}
+        </>
       ) : (
         <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-14 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">

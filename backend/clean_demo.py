@@ -13,6 +13,7 @@ import argparse
 from sqlalchemy import func
 
 import models
+from cache import invalidate_all_public_cache
 from database import Base, SessionLocal, engine
 from seed import SEED_EVENTS, SEED_SKILLS, SEED_USERS
 
@@ -130,6 +131,7 @@ def clean_demo_data(wipe_all_content: bool = False) -> dict:
             "events": db.query(models.Event).count(),
             "event_registrations": db.query(models.EventRegistration).count(),
         }
+        invalidate_all_public_cache()
         return {"deleted": deleted, "remaining": remaining}
     except Exception:
         db.rollback()

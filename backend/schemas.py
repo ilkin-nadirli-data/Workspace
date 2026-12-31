@@ -149,6 +149,14 @@ class SkillResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
+class PaginatedSkillsResponse(BaseModel):
+    items: List[SkillResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 # --- Event Schemas ---
 
 class EventCreate(BaseModel):
@@ -225,6 +233,14 @@ class EventResponse(BaseModel):
         return parse_skills_list(value)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedEventsResponse(BaseModel):
+    items: List[EventResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class EventRegistrationResponse(BaseModel):

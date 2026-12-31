@@ -1,26 +1,55 @@
 import { uiMessages } from '../data/mockData'
 
+const PRODUCTION_FALLBACK_API = 'https://fifsspace-api.onrender.com/api'
+const DEV_FALLBACK_API = 'http://127.0.0.1:8000/api'
+
 function resolveApiBaseUrl() {
   const rawEnvUrl = (
     import.meta.env.VITE_API_URL ||
     import.meta.env.VITE_API_BASE_URL ||
     ''
-  ).trim()
+  )
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim()
 
   if (rawEnvUrl) {
+    const isLocalUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(
+      rawEnvUrl
+    )
+    // Guard production builds from accidental local .env localhost URLs
+    if (import.meta.env.PROD && isLocalUrl) {
+      return PRODUCTION_FALLBACK_API
+    }
     const cleaned = rawEnvUrl.replace(/\/+$/, '')
     return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`
   }
 
-  return import.meta.env.PROD
-    ? 'https://fifsspace-api.onrender.com/api'
-    : 'http://127.0.0.1:8000/api'
+  return import.meta.env.PROD ? PRODUCTION_FALLBACK_API : DEV_FALLBACK_API
 }
 
 export const API_BASE_URL = resolveApiBaseUrl()
 
 export const TOKEN_STORAGE_KEY = 'unigroup_access_token'
 export const USER_STORAGE_KEY = 'unigroup_user'
+
+// --- Lightweight In-Memory Client GET Cache (TTL ~60s) + Request Deduplication ---
+const DEFAULT_GET_CACHE_TTL_MS = 60_000
+const getCacheStore = new Map()
+const inFlightGetRequests = new Map()
+
+export function invalidateApiCache(prefix = '') {
+  if (!prefix) {
+    getCacheStore.clear()
+    inFlightGetRequests.clear()
+    return
+  }
+  for (const key of getCacheStore.keys()) {
+    if (key.includes(prefix)) {
+      getCacheStore.delete(key)
+    }
+  }
+}
 
 export function getStoredToken() {
   const raw = localStorage.getItem(TOKEN_STORAGE_KEY)
@@ -39,11 +68,13 @@ export function setStoredAuth(token, user) {
   if (user) {
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
   }
+  invalidateApiCache()
 }
 
 export function clearStoredAuth() {
   localStorage.removeItem(TOKEN_STORAGE_KEY)
   localStorage.removeItem(USER_STORAGE_KEY)
+  invalidateApiCache()
 }
 
 export function getStoredUser() {
@@ -72,13 +103,37 @@ function extractErrorMessage(data, status) {
 }
 
 async function apiRequest(endpoint, options = {}) {
+  const {
+    skipCache = false,
+    cacheTtlMs = DEFAULT_GET_CACHE_TTL_MS,
+    ...fetchOptions
+  } = options
+
+  const method = (fetchOptions.method || 'GET').toUpperCase()
   const token = getStoredToken()
-  const headers = {
-    Accept: 'application/json',
-    ...options.headers,
+  const authScope = token ? token.slice(-16) : 'anon'
+  const cacheKey = `${authScope}::${endpoint}`
+
+  if (method === 'GET' && !skipCache && cacheTtlMs > 0) {
+    const cached = getCacheStore.get(cacheKey)
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data
+    }
+    const existingFlight = inFlightGetRequests.get(cacheKey)
+    if (existingFlight) {
+      return existingFlight
+    }
   }
 
-  if (options.body !== undefined && !(options.body instanceof FormData)) {
+  const headers = {
+    Accept: 'application/json',
+    ...fetchOptions.headers,
+  }
+
+  if (
+    fetchOptions.body !== undefined &&
+    !(fetchOptions.body instanceof FormData)
+  ) {
     headers['Content-Type'] = 'application/json'
   }
 
@@ -86,37 +141,88 @@ async function apiRequest(endpoint, options = {}) {
     headers.Authorization = `Bearer ${token}`
   }
 
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      ...options,
-      headers,
-    })
-  } catch {
-    const networkError = new Error(uiMessages.error.network.message)
-    networkError.title = uiMessages.error.network.title
-    networkError.status = 0
-    throw networkError
+  const executeFetch = async () => {
+    let response
+    try {
+      response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        ...fetchOptions,
+        method,
+        headers,
+      })
+    } catch {
+      const networkError = new Error(uiMessages.error.network.message)
+      networkError.title = uiMessages.error.network.title
+      networkError.status = 0
+      throw networkError
+    }
+
+    let data = null
+    const contentType = response.headers.get('content-type') || ''
+    if (contentType.includes('application/json')) {
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+    }
+
+    if (!response.ok) {
+      const err = new Error(extractErrorMessage(data, response.status))
+      err.status = response.status
+      err.data = data
+      throw err
+    }
+
+    if (method === 'GET' && cacheTtlMs > 0) {
+      getCacheStore.set(cacheKey, {
+        data,
+        expiresAt: Date.now() + cacheTtlMs,
+      })
+    } else if (method !== 'GET') {
+      // Automatically invalidate cached GET queries after any mutation
+      invalidateApiCache()
+    }
+
+    return data
   }
 
-  let data = null
-  const contentType = response.headers.get('content-type') || ''
-  if (contentType.includes('application/json')) {
-    try {
-      data = await response.json()
-    } catch {
-      data = null
+  if (method === 'GET' && !skipCache) {
+    const promise = executeFetch().finally(() => {
+      inFlightGetRequests.delete(cacheKey)
+    })
+    inFlightGetRequests.set(cacheKey, promise)
+    return promise
+  }
+
+  return executeFetch()
+}
+
+export function normalizePaginatedResponse(data, fallbackPage = 1, fallbackSize = 12) {
+  if (Array.isArray(data)) {
+    return {
+      items: data,
+      total: data.length,
+      page: fallbackPage,
+      page_size: fallbackSize,
+      total_pages: Math.max(1, Math.ceil(data.length / fallbackSize)),
     }
   }
-
-  if (!response.ok) {
-    const err = new Error(extractErrorMessage(data, response.status))
-    err.status = response.status
-    err.data = data
-    throw err
+  const items = Array.isArray(data?.items) ? data.items : []
+  const total = typeof data?.total === 'number' ? data.total : items.length
+  const page = typeof data?.page === 'number' ? data.page : fallbackPage
+  const pageSize =
+    typeof data?.page_size === 'number' ? data.page_size : fallbackSize
+  const totalPages =
+    typeof data?.total_pages === 'number'
+      ? Math.max(1, data.total_pages)
+      : Math.max(1, Math.ceil(total / Math.max(pageSize, 1)))
+  return {
+    items,
+    total,
+    page,
+    page_size: pageSize,
+    total_pages: totalPages,
   }
-
-  return data
 }
 
 // --- Auth Endpoints ---
@@ -138,12 +244,20 @@ export function loginUser(payload) {
 export function getCurrentUser() {
   return apiRequest('/me', {
     method: 'GET',
+    cacheTtlMs: 30_000,
   })
 }
 
 // --- Skills Endpoints ---
 
-export function getSkills(search = '', category = '', workFormat = '') {
+export async function getSkills(
+  search = '',
+  category = '',
+  workFormat = '',
+  page = 1,
+  pageSize = 12,
+  options = {}
+) {
   const params = new URLSearchParams()
   if (search && search.trim()) {
     params.set('search', search.trim())
@@ -164,10 +278,15 @@ export function getSkills(search = '', category = '', workFormat = '') {
   ) {
     params.set('work_format', workFormat.trim())
   }
+  params.set('page', String(page))
+  params.set('page_size', String(pageSize))
+
   const queryString = params.toString()
-  return apiRequest(`/skills${queryString ? `?${queryString}` : ''}`, {
+  const raw = await apiRequest(`/skills${queryString ? `?${queryString}` : ''}`, {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
+  return normalizePaginatedResponse(raw, page, pageSize)
 }
 
 export function getSkillById(skillId) {
@@ -176,9 +295,10 @@ export function getSkillById(skillId) {
   })
 }
 
-export function getMySkills() {
+export function getMySkills(options = {}) {
   return apiRequest('/skills/me', {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -218,15 +338,17 @@ export function applyToSkill(skillId, message = '') {
   })
 }
 
-export function getMyApplications() {
+export function getMyApplications(options = {}) {
   return apiRequest('/applications/me', {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
 }
 
-export function getIncomingApplications() {
+export function getIncomingApplications(options = {}) {
   return apiRequest('/applications/incoming', {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -239,9 +361,11 @@ export function updateApplicationStatus(appId, status) {
 
 // --- Notifications Endpoints ---
 
-export function getNotifications(limit = 30) {
+export function getNotifications(limit = 30, options = {}) {
   return apiRequest(`/notifications?limit=${encodeURIComponent(limit)}`, {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -259,7 +383,14 @@ export function markAllNotificationsRead() {
 
 // --- Events Endpoints ---
 
-export function getEvents(search = '', category = '', format = '') {
+export async function getEvents(
+  search = '',
+  category = '',
+  format = '',
+  page = 1,
+  pageSize = 12,
+  options = {}
+) {
   const params = new URLSearchParams()
   if (search && search.trim()) {
     params.set('search', search.trim())
@@ -280,10 +411,21 @@ export function getEvents(search = '', category = '', format = '') {
   ) {
     params.set('format', format.trim())
   }
+  if (options.dateWindow && options.dateWindow !== 'all') {
+    params.set('date_window', options.dateWindow)
+  }
+  if (options.sort) {
+    params.set('sort', options.sort)
+  }
+  params.set('page', String(page))
+  params.set('page_size', String(pageSize))
+
   const queryString = params.toString()
-  return apiRequest(`/events${queryString ? `?${queryString}` : ''}`, {
+  const raw = await apiRequest(`/events${queryString ? `?${queryString}` : ''}`, {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
+  return normalizePaginatedResponse(raw, page, pageSize)
 }
 
 export function getEventById(eventId) {
@@ -298,9 +440,10 @@ export function registerForEvent(eventId) {
   })
 }
 
-export function getMyRegisteredEvents() {
+export function getMyRegisteredEvents(options = {}) {
   return apiRequest('/events/me', {
     method: 'GET',
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -315,22 +458,27 @@ export function cancelEventRegistration(eventId) {
 export function getAdminStats(days = 14) {
   return apiRequest(`/admin/stats?days=${encodeURIComponent(days)}`, {
     method: 'GET',
+    cacheTtlMs: 20_000,
   })
 }
 
-export function getAdminAnalytics(days = 14) {
+export function getAdminAnalytics(days = 14, options = {}) {
   return apiRequest(`/admin/analytics?days=${encodeURIComponent(days)}`, {
     method: 'GET',
+    cacheTtlMs: 20_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
-export function getAdminSkills(search = '', status = 'all') {
+export function getAdminSkills(search = '', status = 'all', options = {}) {
   const params = new URLSearchParams()
   if (search && search.trim()) params.set('search', search.trim())
   if (status) params.set('status', status)
   const qs = params.toString()
   return apiRequest(`/admin/skills${qs ? `?${qs}` : ''}`, {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -354,13 +502,15 @@ export function adminDeleteSkill(skillId) {
   })
 }
 
-export function getAdminEvents(search = '', status = 'all') {
+export function getAdminEvents(search = '', status = 'all', options = {}) {
   const params = new URLSearchParams()
   if (search && search.trim()) params.set('search', search.trim())
   if (status) params.set('status', status)
   const qs = params.toString()
   return apiRequest(`/admin/events${qs ? `?${qs}` : ''}`, {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -391,13 +541,15 @@ export function adminDeleteEvent(eventId) {
   })
 }
 
-export function getAdminUsers(search = '', status = 'all') {
+export function getAdminUsers(search = '', status = 'all', options = {}) {
   const params = new URLSearchParams()
   if (search && search.trim()) params.set('search', search.trim())
   if (status) params.set('status', status)
   const qs = params.toString()
   return apiRequest(`/admin/users${qs ? `?${qs}` : ''}`, {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -413,9 +565,11 @@ export function adminDeleteUser(userId) {
   })
 }
 
-export function getSuperAdminAdmins() {
+export function getSuperAdminAdmins(options = {}) {
   return apiRequest('/admin/admins', {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache: Boolean(options.skipCache),
   })
 }
 
@@ -430,6 +584,7 @@ export function getAdminAuditLogs({
   adminUsername = '',
   search = '',
   limit = 150,
+  skipCache = false,
 } = {}) {
   const params = new URLSearchParams()
   if (action && action !== 'all') params.set('action', action)
@@ -441,6 +596,8 @@ export function getAdminAuditLogs({
   const qs = params.toString()
   return apiRequest(`/admin/audit-logs${qs ? `?${qs}` : ''}`, {
     method: 'GET',
+    cacheTtlMs: 15_000,
+    skipCache,
   })
 }
 

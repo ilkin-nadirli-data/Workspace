@@ -39,7 +39,9 @@ class EventRegistration(Base):
         nullable=False,
         index=True,
     )
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
 
     user = relationship("User", back_populates="event_registrations")
     event = relationship("Event", back_populates="registrations")
@@ -74,7 +76,9 @@ class User(Base):
         server_default=sa_false(),
     )
     last_login_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
 
     skills = relationship(
         "Skill",
@@ -139,7 +143,9 @@ class Skill(Base):
         nullable=False,
         index=True,
     )
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
 
     owner = relationship("User", back_populates="skills")
     applications = relationship(
@@ -183,7 +189,9 @@ class Application(Base):
         server_default="pending",
         index=True,
     )
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
     updated_at = Column(
         DateTime(timezone=True),
         default=utc_now,
@@ -241,7 +249,7 @@ class Event(Base):
     description = Column(Text, nullable=False)
     category = Column(String(120), nullable=False, index=True)
     required_skills = Column(Text, nullable=True)  # JSON-encoded list[str]
-    date = Column(String(120), nullable=False)
+    date = Column(String(120), nullable=False, index=True)
     start_time = Column(String(30), nullable=True)
     end_time = Column(String(30), nullable=True)
     format = Column(String(50), nullable=True, default="Əyani")
@@ -260,7 +268,9 @@ class Event(Base):
     )
     image_url = Column(String(500), nullable=True)
     max_participants = Column(Integer, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
 
     registrations = relationship(
         "EventRegistration",

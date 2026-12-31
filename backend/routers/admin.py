@@ -22,6 +22,11 @@ from auth import (
     log_admin_action,
     verify_password,
 )
+from cache import (
+    invalidate_all_public_cache,
+    invalidate_events_cache,
+    invalidate_skills_cache,
+)
 from clean_demo import clean_demo_data
 from database import get_db
 from routers.events import serialize_event
@@ -242,6 +247,7 @@ def admin_update_skill(
             status_code=status.HTTP_409_CONFLICT,
             detail="Elan yenilənərkən verilənlər bazası xətası baş verdi.",
         )
+    invalidate_skills_cache()
     return skill
 
 
@@ -302,6 +308,7 @@ def admin_toggle_skill_status(
 
     db.commit()
     db.refresh(skill)
+    invalidate_skills_cache()
     return skill
 
 
@@ -341,6 +348,7 @@ def admin_delete_skill(
         )
 
     db.commit()
+    invalidate_skills_cache()
     return {"message": "Elan uğurla silindi.", "id": skill_id}
 
 
@@ -419,6 +427,7 @@ def admin_create_event(
     )
     db.commit()
     db.refresh(new_event)
+    invalidate_events_cache()
     return serialize_event(new_event)
 
 
@@ -478,6 +487,7 @@ def admin_update_event(
             status_code=status.HTTP_409_CONFLICT,
             detail="Tədbir yenilənərkən verilənlər bazası xətası baş verdi.",
         )
+    invalidate_events_cache()
     return serialize_event(event)
 
 
@@ -517,6 +527,7 @@ def admin_toggle_event_status(
     )
     db.commit()
     db.refresh(event)
+    invalidate_events_cache()
     return serialize_event(event)
 
 
@@ -544,6 +555,7 @@ def admin_delete_event(
         details=f"Tədbir silindi: '{title_snapshot}'",
     )
     db.commit()
+    invalidate_events_cache()
     return {"message": "Tədbir uğurla silindi.", "id": event_id}
 
 

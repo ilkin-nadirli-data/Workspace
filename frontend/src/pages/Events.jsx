@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search,
@@ -7,12 +7,14 @@ import {
   RotateCcw,
   AlertCircle,
   PlusCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { eventCategories, uiMessages } from '../data/mockData'
 import { getEvents } from '../services/api'
 import EventCard from '../components/EventCard'
 
-const INITIAL_VISIBLE_COUNT = 6
+const PAGE_SIZE = 12
 
 const dateFilterOptions = ['Bütün tarixlər', 'Bu gün', 'Bu həftə', 'Bu ay']
 const formatFilterOptions = ['Hamısı', 'Əyani', 'Onlayn', 'Hibrid']
@@ -21,6 +23,19 @@ const sortOptions = [
   'Ən yeni əlavə edilənlər',
   'Əlifba sırası ilə (A-Z)',
 ]
+
+const DATE_WINDOW_TO_PARAM = {
+  'Bütün tarixlər': 'all',
+  'Bu gün': 'today',
+  'Bu həftə': 'week',
+  'Bu ay': 'month',
+}
+
+const SORT_LABEL_TO_PARAM = {
+  'Ən yaxın tarixə görə': 'date_asc',
+  'Ən yeni əlavə edilənlər': 'newest',
+  'Əlifba sırası ilə (A-Z)': 'title_asc',
+}
 
 function resolveInitialEventCategory(paramValue) {
   if (!paramValue) return 'Bütün kateqoriyalar'
@@ -32,32 +47,18 @@ function resolveInitialEventCategory(paramValue) {
   return byName ? byName.name : 'Bütün kateqoriyalar'
 }
 
-function matchesDateWindow(dateStr, selectedWindow) {
-  if (selectedWindow === 'Bütün tarixlər') return true
-  if (!dateStr) return false
-
-  const parsed = new Date(dateStr.includes(' ') ? dateStr.replace(' ', 'T') : `${dateStr}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return true
-
-  const now = new Date()
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-
-  if (selectedWindow === 'Bu gün') {
-    return parsed >= startOfToday && parsed < endOfToday
+function buildPageNumbers(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1)
   }
-  if (selectedWindow === 'Bu həftə') {
-    const weekAhead = new Date(startOfToday)
-    weekAhead.setDate(weekAhead.getDate() + 7)
-    return parsed >= startOfToday && parsed <= weekAhead
-  }
-  if (selectedWindow === 'Bu ay') {
-    return (
-      parsed.getFullYear() === now.getFullYear() &&
-      parsed.getMonth() === now.getMonth()
-    )
-  }
-  return true
+  const pages = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+  if (start > 2) pages.push('...')
+  for (let p = start; p <= end; p += 1) pages.push(p)
+  if (end < totalPages - 1) pages.push('...')
+  pages.push(totalPages)
+  return pages
 }
 
 function Events() {
@@ -70,9 +71,11 @@ function Events() {
   const [selectedDate, setSelectedDate] = useState('Bütün tarixlər')
   const [selectedFormat, setSelectedFormat] = useState('Hamısı')
   const [sortBy, setSortBy] = useState('Ən yaxın tarixə görə')
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT)
+  const [page, setPage] = useState(1)
 
   const [events, setEvents] = useState([])
+  const [totalEvents, setTotalEvents] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
@@ -81,6 +84,7 @@ function Events() {
     const timer = setTimeout(() => {
       setLoading(true)
       setError('')
+      setPage(1)
       setDebouncedSearch(inputValue)
     }, 250)
     return () => clearTimeout(timer)
@@ -91,11 +95,19 @@ function Events() {
     const catParam =
       selectedCategory === 'Bütün kateqoriyalar' ? '' : selectedCategory
     const fmtParam = selectedFormat === 'Hamısı' ? '' : selectedFormat
+    const dateWindow = DATE_WINDOW_TO_PARAM[selectedDate] || 'all'
+    const sortParam = SORT_LABEL_TO_PARAM[sortBy] || 'date_asc'
 
-    getEvents(debouncedSearch, catParam, fmtParam)
-      .then((data) => {
+    getEvents(debouncedSearch, catParam, fmtParam, page, PAGE_SIZE, {
+      dateWindow,
+      sort: sortParam,
+      skipCache: reloadTick > 0,
+    })
+      .then((res) => {
         if (!active) return
-        setEvents(Array.isArray(data) ? data : [])
+        setEvents(res.items)
+        setTotalEvents(res.total)
+        setTotalPages(res.total_pages)
       })
       .catch((err) => {
         if (!active) return
@@ -107,7 +119,15 @@ function Events() {
     return () => {
       active = false
     }
-  }, [debouncedSearch, selectedCategory, selectedFormat, reloadTick])
+  }, [
+    debouncedSearch,
+    selectedCategory,
+    selectedFormat,
+    selectedDate,
+    sortBy,
+    page,
+    reloadTick,
+  ])
 
   const handleRetry = () => {
     setLoading(true)
@@ -119,15 +139,15 @@ function Events() {
     e.preventDefault()
     setLoading(true)
     setError('')
+    setPage(1)
     setDebouncedSearch(inputValue)
-    setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
   const handleCategoryChange = (value) => {
     setLoading(true)
     setError('')
+    setPage(1)
     setSelectedCategory(value)
-    setVisibleCount(INITIAL_VISIBLE_COUNT)
     if (value === 'Bütün kateqoriyalar') {
       searchParams.delete('category')
       setSearchParams(searchParams, { replace: true })
@@ -145,34 +165,26 @@ function Events() {
     setSelectedDate('Bütün tarixlər')
     setSelectedFormat('Hamısı')
     setSortBy('Ən yaxın tarixə görə')
-    setVisibleCount(INITIAL_VISIBLE_COUNT)
+    setPage(1)
     searchParams.delete('category')
     setSearchParams(searchParams, { replace: true })
   }
 
-  const filteredAndSortedEvents = useMemo(() => {
-    const dateFiltered = events.filter((ev) =>
-      matchesDateWindow(ev.date, selectedDate)
-    )
+  const handlePageChange = (nextPage) => {
+    if (nextPage < 1 || nextPage > totalPages || nextPage === page) return
+    setLoading(true)
+    setError('')
+    setPage(nextPage)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
-    const sorted = [...dateFiltered]
-    if (sortBy === 'Əlifba sırası ilə (A-Z)') {
-      sorted.sort((a, b) => a.title.localeCompare(b.title, 'az'))
-    } else if (sortBy === 'Ən yeni əlavə edilənlər') {
-      sorted.sort((a, b) => b.id - a.id)
-    } else {
-      sorted.sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-    }
-    return sorted
-  }, [events, selectedDate, sortBy])
-
-  const visibleEvents = filteredAndSortedEvents.slice(0, visibleCount)
-  const hasMore = filteredAndSortedEvents.length > visibleCount
   const hasActiveFilters =
     Boolean(inputValue.trim()) ||
     selectedCategory !== 'Bütün kateqoriyalar' ||
     selectedDate !== 'Bütün tarixlər' ||
     selectedFormat !== 'Hamısı'
+
+  const pageButtons = buildPageNumbers(page, totalPages)
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
@@ -205,10 +217,7 @@ function Events() {
                 id="event-search-input"
                 type="text"
                 value={inputValue}
-                onChange={(e) => {
-                  setInputValue(e.target.value)
-                  setVisibleCount(INITIAL_VISIBLE_COUNT)
-                }}
+                onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Tədbir adı, mövzu və ya açar söz daxil edin..."
                 className="w-full rounded-xl border border-primary/30 bg-white py-3 pr-10 pl-11 text-sm text-dark placeholder:text-dark/45 transition focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
               />
@@ -218,6 +227,7 @@ function Events() {
                   onClick={() => {
                     setInputValue('')
                     setDebouncedSearch('')
+                    setPage(1)
                   }}
                   aria-label="Təmizlə"
                   className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-dark/55 transition-colors hover:bg-surface hover:text-dark"
@@ -238,7 +248,7 @@ function Events() {
 
         {/* Separated Event Categories + Date + Format + Sort */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Kateqoriya (strictly eventCategories) */}
+          {/* Kateqoriya */}
           <div>
             <label
               htmlFor="event-category-filter"
@@ -263,15 +273,20 @@ function Events() {
 
           {/* Tarix */}
           <div>
-            <label htmlFor="event-date-filter" className="mb-1 block text-xs font-semibold text-dark/80">
+            <label
+              htmlFor="event-date-filter"
+              className="mb-1 block text-xs font-semibold text-dark/80"
+            >
               Tarix
             </label>
             <select
               id="event-date-filter"
               value={selectedDate}
               onChange={(e) => {
+                setLoading(true)
+                setError('')
+                setPage(1)
                 setSelectedDate(e.target.value)
-                setVisibleCount(INITIAL_VISIBLE_COUNT)
               }}
               className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             >
@@ -297,8 +312,8 @@ function Events() {
               onChange={(e) => {
                 setLoading(true)
                 setError('')
+                setPage(1)
                 setSelectedFormat(e.target.value)
-                setVisibleCount(INITIAL_VISIBLE_COUNT)
               }}
               className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             >
@@ -312,13 +327,21 @@ function Events() {
 
           {/* Sırala: */}
           <div>
-            <label htmlFor="event-sort" className="mb-1 block text-xs font-semibold text-dark/80">
+            <label
+              htmlFor="event-sort"
+              className="mb-1 block text-xs font-semibold text-dark/80"
+            >
               Sırala:
             </label>
             <select
               id="event-sort"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => {
+                setLoading(true)
+                setError('')
+                setPage(1)
+                setSortBy(e.target.value)
+              }}
               className="w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none"
             >
               {sortOptions.map((opt) => (
@@ -333,7 +356,9 @@ function Events() {
         {/* Filter Footer */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-primary/10 pt-3 text-xs text-dark/70">
           <span>
-            {loading ? 'Yüklənir...' : `Aktiv tədbirlər: ${filteredAndSortedEvents.length}`}
+            {loading
+              ? 'Yüklənir...'
+              : `Aktiv tədbirlər: ${totalEvents}${totalPages > 1 ? ` (Səhifə ${page} / ${totalPages})` : ''}`}
           </span>
           {hasActiveFilters && (
             <button
@@ -365,7 +390,7 @@ function Events() {
         </div>
       )}
 
-      {/* Loading / Grid / Empty State */}
+      {/* Loading / Grid / Pagination / Empty State */}
       {loading ? (
         <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((n) => (
@@ -375,24 +400,64 @@ function Events() {
             />
           ))}
         </div>
-      ) : visibleEvents.length > 0 ? (
+      ) : events.length > 0 ? (
         <>
           <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {visibleEvents.map((event) => (
+            {events.map((event) => (
               <EventCard key={event.id} event={event} layout="horizontal" />
             ))}
           </div>
 
-          {hasMore && (
-            <div className="mt-9 flex justify-center">
+          {totalPages > 1 && (
+            <nav
+              aria-label="Tədbirlər səhifələmə"
+              className="mt-10 flex flex-wrap items-center justify-center gap-2"
+            >
               <button
                 type="button"
-                onClick={() => setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)}
-                className="cursor-pointer rounded-xl border border-primary/35 bg-white px-6 py-3 text-sm font-semibold text-dark shadow-2xs transition-colors hover:border-primary hover:bg-light/45"
+                disabled={page <= 1}
+                onClick={() => handlePageChange(page - 1)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
               >
-                Daha çox tədbir göstər
+                <ChevronLeft className="h-4 w-4" />
+                <span>Əvvəlki</span>
               </button>
-            </div>
+
+              {pageButtons.map((p, idx) =>
+                p === '...' ? (
+                  <span
+                    key={`ellipsis-${idx}`}
+                    className="px-2 text-sm font-medium text-dark/50"
+                  >
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => handlePageChange(p)}
+                    aria-current={p === page ? 'page' : undefined}
+                    className={`h-10 min-w-10 cursor-pointer rounded-xl px-3 text-xs font-semibold transition-colors sm:text-sm ${
+                      p === page
+                        ? 'bg-primary text-white shadow-2xs'
+                        : 'border border-primary/25 bg-white text-dark hover:bg-surface'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => handlePageChange(page + 1)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-xs font-semibold text-dark transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              >
+                <span>Növbəti</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </nav>
           )}
         </>
       ) : (

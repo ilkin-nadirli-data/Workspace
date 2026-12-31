@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Code2,
@@ -952,4 +952,4 @@ function SkillCard({
   )
 }
 
-export default SkillCard
+export default memo(SkillCard)

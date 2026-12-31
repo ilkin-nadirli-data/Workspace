@@ -27,6 +27,8 @@ function Home() {
   const { isAuthenticated, token } = useAuth()
   const [skills, setSkills] = useState([])
   const [events, setEvents] = useState([])
+  const [totalSkillsCount, setTotalSkillsCount] = useState(0)
+  const [totalEventsCount, setTotalEventsCount] = useState(0)
   const [appliedSkillIds, setAppliedSkillIds] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -48,11 +50,17 @@ function Home() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getSkills(), getEvents()])
+    const skipCache = reloadTick > 0
+    Promise.all([
+      getSkills('', '', '', 1, 6, { skipCache }),
+      getEvents('', '', '', 1, 6, { skipCache }),
+    ])
       .then(([skillsData, eventsData]) => {
         if (!active) return
-        setSkills(Array.isArray(skillsData) ? skillsData : [])
-        setEvents(Array.isArray(eventsData) ? eventsData : [])
+        setSkills(skillsData.items)
+        setTotalSkillsCount(skillsData.total)
+        setEvents(eventsData.items)
+        setTotalEventsCount(eventsData.total)
       })
       .catch((err) => {
         if (!active) return
@@ -78,6 +86,7 @@ function Home() {
 
   const handleSkillDeleted = (deletedId) => {
     setSkills((prev) => prev.filter((s) => s.id !== deletedId))
+    setTotalSkillsCount((prev) => Math.max(0, prev - 1))
   }
 
   const latestSkills = skills.slice(0, 3)
@@ -140,7 +149,7 @@ function Home() {
                 </div>
               </div>
               <span className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-light">
-                {loading ? '...' : `${skills.length + events.length} aktiv elan`}
+                {loading ? '...' : `${totalSkillsCount + totalEventsCount} aktiv elan`}
               </span>
             </div>
 
@@ -185,7 +194,7 @@ function Home() {
             <div className="mt-5 grid grid-cols-3 gap-3 border-t border-white/12 pt-4 text-center">
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
                 <p className="font-heading text-lg font-bold text-light">
-                  {loading ? '-' : skills.length}
+                  {loading ? '-' : totalSkillsCount}
                 </p>
                 <p className="text-[11px] text-white/70">Bacarıq elanı</p>
               </div>
@@ -197,7 +206,7 @@ function Home() {
               </div>
               <div className="rounded-xl bg-white/6 px-2 py-2.5">
                 <p className="font-heading text-lg font-bold text-light">
-                  {loading ? '-' : events.length}
+                  {loading ? '-' : totalEventsCount}
                 </p>
                 <p className="text-[11px] text-white/70">Tədbir</p>
               </div>

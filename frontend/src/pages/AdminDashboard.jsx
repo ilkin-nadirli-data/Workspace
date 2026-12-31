@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   Activity,
@@ -84,7 +84,10 @@ function formatDateTime(value) {
   })
 }
 
-function InteractiveTimeSeriesChart({ data, enabledSeries }) {
+const InteractiveTimeSeriesChart = memo(function InteractiveTimeSeriesChart({
+  data,
+  enabledSeries,
+}) {
   const [hoverIdx, setHoverIdx] = useState(null)
 
   const activeSeries = SERIES_CONFIG.filter((s) => enabledSeries[s.key])
@@ -279,7 +282,7 @@ function InteractiveTimeSeriesChart({ data, enabledSeries }) {
       </div>
     </div>
   )
-}
+})
 
 const emptyEventForm = {
   title: '',

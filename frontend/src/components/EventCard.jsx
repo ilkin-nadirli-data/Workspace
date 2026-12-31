@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Calendar,
@@ -136,10 +136,20 @@ function EventCard({ event, layout = 'vertical', ...rest }) {
         <article className="group flex h-full flex-col justify-between rounded-2xl border border-primary/25 bg-white p-5 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-md">
           <div>
             <div className="flex items-start gap-4">
-              {/* Square Left Icon Tile */}
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-dark to-primary text-light shadow-2xs transition-transform duration-300 group-hover:scale-105">
-                <CategoryIcon className="h-8 w-8" aria-hidden="true" />
-              </div>
+              {/* Square Left Icon or Lazy Image Tile */}
+              {item.image_url ? (
+                <img
+                  src={item.image_url}
+                  alt={item.title}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-20 w-20 shrink-0 rounded-2xl object-cover shadow-2xs"
+                />
+              ) : (
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-dark to-primary text-light shadow-2xs transition-transform duration-300 group-hover:scale-105">
+                  <CategoryIcon className="h-8 w-8" aria-hidden="true" />
+                </div>
+              )}
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -245,19 +255,31 @@ function EventCard({ event, layout = 'vertical', ...rest }) {
       ) : (
         /* Vertical Banner Card matching Figma "Ana səhifə" layout */
         <article className="group flex h-full flex-col rounded-2xl border border-primary/25 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-md">
-          <div className="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-dark via-primary to-primary-80">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-8 -right-8 h-28 w-28 rounded-full bg-light/15"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-10 -left-8 h-24 w-24 rounded-full bg-white/10"
-            />
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl border border-white/20 bg-white/12 text-light shadow-2xs transition-transform duration-300 group-hover:scale-105">
-              <CategoryIcon className="h-6 w-6" aria-hidden="true" />
+          {item.image_url ? (
+            <div className="relative h-32 w-full overflow-hidden rounded-xl bg-surface">
+              <img
+                src={item.image_url}
+                alt={item.title}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
             </div>
-          </div>
+          ) : (
+            <div className="relative flex h-32 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-dark via-primary to-primary-80">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-8 -right-8 h-28 w-28 rounded-full bg-light/15"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-10 -left-8 h-24 w-24 rounded-full bg-white/10"
+              />
+              <div className="flex h-13 w-13 items-center justify-center rounded-2xl border border-white/20 bg-white/12 text-light shadow-2xs transition-transform duration-300 group-hover:scale-105">
+                <CategoryIcon className="h-6 w-6" aria-hidden="true" />
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-1 flex-col pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -654,4 +676,4 @@ function EventCard({ event, layout = 'vertical', ...rest }) {
   )
 }
 
-export default EventCard
+export default memo(EventCard)
