@@ -434,6 +434,20 @@ export function getEventById(eventId) {
   })
 }
 
+export function createEventProposal(payload) {
+  return apiRequest('/events', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getMyEventProposals(options = {}) {
+  return apiRequest('/events/proposals/me', {
+    method: 'GET',
+    skipCache: Boolean(options.skipCache),
+  })
+}
+
 export function registerForEvent(eventId) {
   return apiRequest(`/events/${eventId}/register`, {
     method: 'POST',
@@ -511,6 +525,21 @@ export function getAdminEvents(search = '', status = 'all', options = {}) {
     method: 'GET',
     cacheTtlMs: 15_000,
     skipCache: Boolean(options.skipCache),
+  })
+}
+
+export function getPendingAdminEvents(options = {}) {
+  return apiRequest('/admin/events/pending', {
+    method: 'GET',
+    cacheTtlMs: 10_000,
+    skipCache: Boolean(options.skipCache),
+  })
+}
+
+export function adminReviewEventProposal(eventId, action) {
+  return apiRequest(`/admin/events/${eventId}/review`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action }),
   })
 }
 

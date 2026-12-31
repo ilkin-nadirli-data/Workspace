@@ -5,18 +5,26 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 import models
 import schemas
-from auth import get_current_user
+from auth import get_current_user, log_admin_action
 from cache import invalidate_events_cache, public_cache
 from database import get_db
 
 router = APIRouter(prefix="/api/events", tags=["Events"])
 
 
-def serialize_event(event: models.Event) -> schemas.EventResponse:
+def serialize_event(
+    event: models.Event, message: Optional[str] = None
+) -> schemas.EventResponse:
+    creator_obj = getattr(event, "creator", None)
+    submitter = (
+        schemas.EventSubmitterBrief.model_validate(creator_obj)
+        if creator_obj is not None
+        else None
+    )
     return schemas.EventResponse(
         id=event.id,
         title=event.title,
@@ -31,11 +39,14 @@ def serialize_event(event: models.Event) -> schemas.EventResponse:
         registration_deadline=event.registration_deadline,
         organizer=event.organizer,
         button_text=event.button_text or "İştirak et",
-        status=event.status or "upcoming",
+        status=event.status or "approved",
         image_url=event.image_url,
         max_participants=event.max_participants,
+        created_by_id=event.created_by_id,
+        submitter=submitter,
         created_at=event.created_at,
         registrations_count=len(event.registrations) if event.registrations else 0,
+        message=message,
     )
 
 
@@ -78,7 +89,8 @@ def list_events(
     if cached is not None:
         return cached
 
-    query = db.query(models.Event)
+    # Strictly return ONLY admin-approved events on the public endpoint
+    query = db.query(models.Event).filter(models.Event.status == "approved")
 
     if category and category.strip().lower() not in {
         "all",
@@ -127,7 +139,9 @@ def list_events(
     if sort_key == "newest":
         ordered = query.order_by(models.Event.created_at.desc(), models.Event.id.desc())
     elif sort_key == "title_asc":
-        ordered = query.order_by(func.lower(models.Event.title).asc(), models.Event.id.asc())
+        ordered = query.order_by(
+            func.lower(models.Event.title).asc(), models.Event.id.asc()
+        )
     else:
         ordered = query.order_by(models.Event.date.asc(), models.Event.id.asc())
 
@@ -178,12 +192,34 @@ def list_my_registered_events(
     ]
 
 
+@router.get("/proposals/me", response_model=List[schemas.EventResponse])
+def list_my_event_proposals(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Return all event proposals submitted by the current user (pending, approved, rejected)."""
+    proposals = (
+        db.query(models.Event)
+        .options(
+            joinedload(models.Event.creator),
+            selectinload(models.Event.registrations),
+        )
+        .filter(models.Event.created_by_id == current_user.id)
+        .order_by(models.Event.created_at.desc(), models.Event.id.desc())
+        .all()
+    )
+    return [serialize_event(ev) for ev in proposals]
+
+
 @router.get("/{event_id}", response_model=schemas.EventResponse)
 def get_event(event_id: int, db: Session = Depends(get_db)):
     event = (
         db.query(models.Event)
         .options(selectinload(models.Event.registrations))
-        .filter(models.Event.id == event_id)
+        .filter(
+            models.Event.id == event_id,
+            models.Event.status == "approved",
+        )
         .first()
     )
     if not event:
@@ -204,6 +240,16 @@ def create_event(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    is_admin_user = bool(
+        current_user.is_admin and current_user.role in {"admin", "superadmin"}
+    )
+    assigned_status = "approved" if is_admin_user else "pending"
+    response_msg = (
+        "Tədbir uğurla dərc olundu."
+        if is_admin_user
+        else "Tədbir təklifiniz admin təsdiqinə göndərildi."
+    )
+
     new_event = models.Event(
         title=payload.title.strip(),
         description=payload.description.strip(),
@@ -221,11 +267,24 @@ def create_event(
         ),
         organizer=payload.organizer.strip(),
         button_text=payload.button_text.strip() if payload.button_text else "İştirak et",
-        status=payload.status,
+        status=assigned_status,
         image_url=payload.image_url.strip() if payload.image_url else None,
         max_participants=payload.max_participants,
+        created_by_id=current_user.id,
     )
     db.add(new_event)
+    db.flush()
+
+    if is_admin_user:
+        log_admin_action(
+            db=db,
+            admin_user=current_user,
+            action="EVENT_CREATE",
+            target_type="event",
+            target_id=str(new_event.id),
+            details=f"Yeni tədbir birbaşa dərc edildi: '{new_event.title}' ({new_event.date})",
+        )
+
     try:
         db.commit()
         db.refresh(new_event)
@@ -235,8 +294,12 @@ def create_event(
             status_code=status.HTTP_409_CONFLICT,
             detail="Tədbir yaradılarkən verilənlər bazası ziddiyyəti baş verdi.",
         )
-    invalidate_events_cache()
-    return serialize_event(new_event)
+
+    if is_admin_user:
+        invalidate_events_cache()
+
+    new_event.creator = current_user
+    return serialize_event(new_event, message=response_msg)
 
 
 @router.post(
@@ -256,10 +319,10 @@ def register_for_event(
             detail="Tədbir tapılmadı.",
         )
 
-    if event.status == "closed":
+    if event.status != "approved":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Bu tədbir üzrə müraciətlərin qəbulu dayandırılıb.",
+            detail="Bu tədbir üzrə müraciətlərin qəbulu dayandırılıb və ya tədbir hələ təsdiqlənməyib.",
         )
 
     existing = (

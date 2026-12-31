@@ -84,8 +84,12 @@ def get_admin_analytics(
     closed_skills = sum(1 for s in all_skills if s.status == "closed")
 
     active_events = sum(
-        1 for ev in all_events if (ev.status or "active") in {"active", "upcoming"}
+        1
+        for ev in all_events
+        if (ev.status or "approved") in {"approved", "active", "upcoming"}
     )
+    pending_events = sum(1 for ev in all_events if ev.status == "pending")
+    rejected_events = sum(1 for ev in all_events if ev.status == "rejected")
     closed_events = sum(1 for ev in all_events if ev.status == "closed")
 
     total_registrations = len(all_registrations)
@@ -98,6 +102,8 @@ def get_admin_analytics(
         "closed_skills": closed_skills,
         "total_skills": len(all_skills),
         "active_events": active_events,
+        "pending_events": pending_events,
+        "rejected_events": rejected_events,
         "closed_events": closed_events,
         "total_events": len(all_events),
         "total_registrations": total_registrations,
@@ -352,6 +358,85 @@ def admin_delete_skill(
     return {"message": "Elan uğurla silindi.", "id": skill_id}
 
 
+@router.get("/events/pending", response_model=List[schemas.EventResponse])
+def admin_list_pending_events(
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(get_current_admin),
+):
+    pending = (
+        db.query(models.Event)
+        .options(
+            joinedload(models.Event.creator),
+            selectinload(models.Event.registrations),
+        )
+        .filter(models.Event.status == "pending")
+        .order_by(models.Event.created_at.desc(), models.Event.id.desc())
+        .all()
+    )
+    return [serialize_event(ev) for ev in pending]
+
+
+@router.patch("/events/{event_id}/review", response_model=schemas.EventResponse)
+def admin_review_event_proposal(
+    event_id: int,
+    payload: schemas.EventReviewPayload,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(get_current_admin),
+):
+    event = (
+        db.query(models.Event)
+        .options(
+            joinedload(models.Event.creator),
+            selectinload(models.Event.registrations),
+        )
+        .filter(models.Event.id == event_id)
+        .first()
+    )
+    if not event:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tədbir təklifi tapılmadı.",
+        )
+
+    is_approve = payload.action == "approve"
+    event.status = "approved" if is_approve else "rejected"
+
+    log_admin_action(
+        db=db,
+        admin_user=current_admin,
+        action="EVENT_APPROVE" if is_approve else "EVENT_REJECT",
+        target_type="event",
+        target_id=str(event.id),
+        details=(
+            f"Tədbir təklifi {'təsdiqləndi' if is_approve else 'rədd edildi'}: "
+            f"'{event.title}'"
+        ),
+    )
+
+    if event.created_by_id and event.created_by_id != current_admin.id:
+        create_notification(
+            db=db,
+            user_id=event.created_by_id,
+            notif_type="event_update",
+            title=(
+                "Tədbir təklifiniz təsdiqləndi"
+                if is_approve
+                else "Tədbir təklifiniz rədd edildi"
+            ),
+            message=(
+                f"\"{event.title}\" adlı tədbir təklifiniz təsdiqləndi və Tədbirlər bölməsində yayımlandı."
+                if is_approve
+                else f"\"{event.title}\" adlı tədbir təklifiniz admin tərəfindən rədd edildi."
+            ),
+            link="/profile?tab=events",
+        )
+
+    db.commit()
+    db.refresh(event)
+    invalidate_events_cache()
+    return serialize_event(event)
+
+
 @router.get("/events", response_model=List[schemas.EventResponse])
 def admin_list_events(
     search: Optional[str] = Query(default=None),
@@ -359,12 +444,17 @@ def admin_list_events(
     db: Session = Depends(get_db),
     current_admin: models.User = Depends(get_current_admin),
 ):
-    query = db.query(models.Event).options(selectinload(models.Event.registrations))
+    query = db.query(models.Event).options(
+        joinedload(models.Event.creator),
+        selectinload(models.Event.registrations),
+    )
 
     if event_status and event_status.strip().lower() not in {"all", "hamısı"}:
         clean_st = event_status.strip().lower()
-        if clean_st == "active":
-            query = query.filter(models.Event.status.in_(["active", "upcoming"]))
+        if clean_st in {"active", "approved"}:
+            query = query.filter(
+                models.Event.status.in_(["approved", "active", "upcoming"])
+            )
         else:
             query = query.filter(func.lower(models.Event.status) == clean_st)
 
@@ -394,6 +484,10 @@ def admin_create_event(
     db: Session = Depends(get_db),
     current_admin: models.User = Depends(get_current_admin),
 ):
+    raw_status = payload.status or "approved"
+    if raw_status in {"active", "upcoming"}:
+        raw_status = "approved"
+
     new_event = models.Event(
         title=payload.title.strip(),
         description=payload.description.strip(),
@@ -411,9 +505,10 @@ def admin_create_event(
         ),
         organizer=payload.organizer.strip(),
         button_text=payload.button_text.strip() if payload.button_text else "İştirak et",
-        status=payload.status or "active",
+        status=raw_status,
         image_url=payload.image_url.strip() if payload.image_url else None,
         max_participants=payload.max_participants,
+        created_by_id=current_admin.id,
     )
     db.add(new_event)
     db.flush()
@@ -440,7 +535,10 @@ def admin_update_event(
 ):
     event = (
         db.query(models.Event)
-        .options(selectinload(models.Event.registrations))
+        .options(
+            joinedload(models.Event.creator),
+            selectinload(models.Event.registrations),
+        )
         .filter(models.Event.id == event_id)
         .first()
     )
@@ -457,6 +555,8 @@ def admin_update_event(
             value = json.dumps(value, ensure_ascii=False)
         elif isinstance(value, str):
             value = value.strip()
+            if field == "status" and value in {"active", "upcoming"}:
+                value = "approved"
         setattr(event, field, value)
 
     log_admin_action(
@@ -510,11 +610,13 @@ def admin_toggle_event_status(
             detail="Tədbir tapılmadı.",
         )
 
-    prev_status = event.status or "active"
+    prev_status = event.status or "approved"
     if payload and payload.status:
-        next_status = payload.status
+        next_status = "approved" if payload.status == "active" else payload.status
     else:
-        next_status = "active" if prev_status == "closed" else "closed"
+        next_status = (
+            "approved" if prev_status in {"closed", "rejected", "pending"} else "closed"
+        )
 
     event.status = next_status
     log_admin_action(

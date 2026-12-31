@@ -25,6 +25,7 @@ import {
   deleteSkill,
   getIncomingApplications,
   getMyApplications,
+  getMyEventProposals,
   getMyRegisteredEvents,
   getMySkills,
   toggleOwnSkillStatus,
@@ -47,6 +48,33 @@ const APPLICATION_STATUS_META = {
   rejected: {
     label: 'Rədd edildi',
     className: 'border border-red-200 bg-red-50 text-red-700',
+  },
+}
+
+const PROPOSAL_STATUS_META = {
+  pending: {
+    label: 'Gözləmədə',
+    className: 'border border-amber-300 bg-amber-50 text-amber-900',
+  },
+  approved: {
+    label: 'Təsdiqləndi',
+    className: 'border border-primary/35 bg-light/75 text-dark',
+  },
+  active: {
+    label: 'Təsdiqləndi',
+    className: 'border border-primary/35 bg-light/75 text-dark',
+  },
+  upcoming: {
+    label: 'Təsdiqləndi',
+    className: 'border border-primary/35 bg-light/75 text-dark',
+  },
+  rejected: {
+    label: 'Rədd edildi',
+    className: 'border border-red-200 bg-red-50 text-red-700',
+  },
+  closed: {
+    label: 'Bağlı',
+    className: 'border border-gray-200 bg-gray-100 text-gray-600',
   },
 }
 
@@ -74,6 +102,17 @@ function StatusBadge({ status }) {
   )
 }
 
+function ProposalStatusBadge({ status }) {
+  const meta = PROPOSAL_STATUS_META[status] || PROPOSAL_STATUS_META.pending
+  return (
+    <span
+      className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold ${meta.className}`}
+    >
+      {meta.label}
+    </span>
+  )
+}
+
 function Profile() {
   const { user, token, isAuthenticated, loadingAuth } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -85,6 +124,7 @@ function Profile() {
 
   const [mySkills, setMySkills] = useState([])
   const [myEvents, setMyEvents] = useState([])
+  const [myProposals, setMyProposals] = useState([])
   const [outgoingApps, setOutgoingApps] = useState([])
   const [incomingApps, setIncomingApps] = useState([])
   const [loadingData, setLoadingData] = useState(true)
@@ -115,13 +155,15 @@ function Profile() {
     Promise.all([
       getMySkills(),
       getMyRegisteredEvents(),
+      getMyEventProposals(),
       getMyApplications(),
       getIncomingApplications(),
     ])
-      .then(([skillsRes, eventsRes, outRes, inRes]) => {
+      .then(([skillsRes, eventsRes, proposalsRes, outRes, inRes]) => {
         if (!active) return
         setMySkills(Array.isArray(skillsRes) ? skillsRes : [])
         setMyEvents(Array.isArray(eventsRes) ? eventsRes : [])
+        setMyProposals(Array.isArray(proposalsRes) ? proposalsRes : [])
         setOutgoingApps(Array.isArray(outRes) ? outRes : [])
         setIncomingApps(Array.isArray(inRes) ? inRes : [])
       })
@@ -286,7 +328,7 @@ function Profile() {
     {
       id: 'events',
       label: 'Tədbirlərim',
-      count: myEvents.length,
+      count: myEvents.length + myProposals.length,
       icon: Calendar,
     },
     {
@@ -529,98 +571,202 @@ function Profile() {
             </div>
           )
         ) : currentTab === 'events' ? (
-          /* 2. Tədbirlərim */
-          myEvents.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-14 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
-                <Calendar className="h-6 w-6" />
+          /* 2. Tədbirlərim (Tədbir təkliflərim + Qeydiyyatdan keçdiyim tədbirlər) */
+          <div className="space-y-8">
+            {/* Subsection A: Student's own submitted event proposals */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-heading text-lg font-bold text-dark">
+                    Təklif etdiyim tədbirlər ({myProposals.length})
+                  </h2>
+                  <p className="text-xs text-dark/65">
+                    Admin təsdiqinə göndərdiyiniz tədbir təkliflərinin cari statusu.
+                  </p>
+                </div>
+                <Link
+                  to="/post?type=event"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-white px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-surface"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" />
+                  <span>Tədbir təklif et</span>
+                </Link>
               </div>
-              <h2 className="mt-4 font-heading text-lg font-bold text-dark">
-                Qeydiyyatdan keçdiyiniz tədbir yoxdur
-              </h2>
-              <p className="mt-1.5 max-w-md text-sm text-dark/70">
-                Universitet daxilində keçirilən seminar, hakaton və təlimlərə qoşularaq burada izləyə bilərsiniz.
-              </p>
-              <Link
-                to="/events"
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
-              >
-                <span>Tədbirlərə bax</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {myEvents.map((item) => {
-                const ev = item.event
-                if (!ev) return null
-                const timeRange =
-                  ev.start_time && ev.end_time
-                    ? `${ev.start_time} – ${ev.end_time}`
-                    : ev.start_time || ''
-                return (
-                  <article
-                    key={item.registration_id}
-                    className="flex flex-col justify-between rounded-2xl border border-primary/20 bg-white p-5 shadow-2xs"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="rounded-lg border border-primary/30 bg-light/55 px-2.5 py-0.5 text-xs font-semibold text-dark">
-                          {ev.category}
-                        </span>
-                        {ev.format && (
-                          <span className="rounded-md bg-surface px-2.5 py-0.5 text-xs font-medium text-primary ring-1 ring-primary/20">
-                            {ev.format}
-                          </span>
-                        )}
-                      </div>
 
-                      <h3 className="mt-3 font-heading text-lg font-bold text-dark">
-                        {ev.title}
-                      </h3>
-
-                      <div className="mt-2.5 space-y-1 text-xs text-dark/75">
-                        <p className="flex items-center gap-1.5 font-semibold text-primary">
-                          <Calendar className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {ev.date}
-                            {timeRange ? ` · ${timeRange}` : ''}
-                          </span>
-                        </p>
-                        {ev.location && (
-                          <p className="flex items-center gap-1.5">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
-                            <span>{ev.location}</span>
-                          </p>
-                        )}
-                        <p className="text-dark/60">
-                          Qeydiyyat tarixi: {formatDate(item.registered_at)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-end border-t border-primary/10 pt-4">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmModal({
-                            type: 'cancel-event',
-                            id: ev.id,
-                            label: ev.title,
-                            title: 'Qeydiyyat ləğv edilsin?',
-                            description: `"${ev.title}" tədbiri üzrə iştirak qeydiyyatınızı ləğv etmək istədiyinizə əminsiniz?`,
-                          })
-                        }
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
+              {myProposals.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-primary/25 bg-surface px-5 py-8 text-center">
+                  <p className="text-sm font-medium text-dark/75">
+                    Hələ heç bir tədbir təklifi göndərməmisiniz.
+                  </p>
+                  <p className="mt-1 text-xs text-dark/60">
+                    Seminar, hakaton və ya klub görüşü təklif etdikdə statusu (Gözləmədə / Təsdiqləndi / Rədd edildi) burada görünəcək.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                  {myProposals.map((prop) => {
+                    const timeRange =
+                      prop.start_time && prop.end_time
+                        ? `${prop.start_time} – ${prop.end_time}`
+                        : prop.start_time || ''
+                    return (
+                      <article
+                        key={prop.id}
+                        className="flex flex-col justify-between rounded-2xl border border-primary/20 bg-white p-5 shadow-2xs"
                       >
-                        <X className="h-3.5 w-3.5" />
-                        <span>Qeydiyyatı ləğv et</span>
-                      </button>
-                    </div>
-                  </article>
-                )
-              })}
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="rounded-lg border border-primary/30 bg-light/55 px-2.5 py-0.5 text-xs font-semibold text-dark">
+                              {prop.category}
+                            </span>
+                            <ProposalStatusBadge status={prop.status} />
+                          </div>
+
+                          <h3 className="mt-3 font-heading text-lg font-bold text-dark">
+                            {prop.title}
+                          </h3>
+                          {prop.description && (
+                            <p className="mt-1.5 line-clamp-2 text-sm text-dark/75">
+                              {prop.description}
+                            </p>
+                          )}
+
+                          <div className="mt-3 space-y-1 text-xs text-dark/75">
+                            <p className="flex items-center gap-1.5 font-semibold text-primary">
+                              <Calendar className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {prop.date}
+                                {timeRange ? ` · ${timeRange}` : ''}
+                              </span>
+                            </p>
+                            {prop.location && (
+                              <p className="flex items-center gap-1.5">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>{prop.location}</span>
+                              </p>
+                            )}
+                            {prop.organizer && (
+                              <p className="text-dark/65">
+                                Təşkilatçı: <strong className="text-dark">{prop.organizer}</strong>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-4 border-t border-primary/10 pt-3 text-xs text-dark/60">
+                          Göndərilib: {formatDate(prop.created_at)}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
             </div>
-          )
+
+            {/* Subsection B: Registered events */}
+            <div className="space-y-4 border-t border-primary/15 pt-6">
+              <div>
+                <h2 className="font-heading text-lg font-bold text-dark">
+                  Qeydiyyatdan keçdiyim tədbirlər ({myEvents.length})
+                </h2>
+                <p className="text-xs text-dark/65">
+                  İştirakçı kimi qeydiyyatdan keçdiyiniz təsdiqlənmiş tədbirlər.
+                </p>
+              </div>
+
+              {myEvents.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface px-6 py-12 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
+                    <Calendar className="h-6 w-6" />
+                  </div>
+                  <h3 className="mt-4 font-heading text-lg font-bold text-dark">
+                    Qeydiyyatdan keçdiyiniz tədbir yoxdur
+                  </h3>
+                  <p className="mt-1.5 max-w-md text-sm text-dark/70">
+                    Universitet daxilində keçirilən seminar, hakaton və təlimlərə qoşularaq burada izləyə bilərsiniz.
+                  </p>
+                  <Link
+                    to="/events"
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-dark"
+                  >
+                    <span>Tədbirlərə bax</span>
+                  </Link>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                  {myEvents.map((item) => {
+                    const ev = item.event
+                    if (!ev) return null
+                    const timeRange =
+                      ev.start_time && ev.end_time
+                        ? `${ev.start_time} – ${ev.end_time}`
+                        : ev.start_time || ''
+                    return (
+                      <article
+                        key={item.registration_id}
+                        className="flex flex-col justify-between rounded-2xl border border-primary/20 bg-white p-5 shadow-2xs"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="rounded-lg border border-primary/30 bg-light/55 px-2.5 py-0.5 text-xs font-semibold text-dark">
+                              {ev.category}
+                            </span>
+                            {ev.format && (
+                              <span className="rounded-md bg-surface px-2.5 py-0.5 text-xs font-medium text-primary ring-1 ring-primary/20">
+                                {ev.format}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="mt-3 font-heading text-lg font-bold text-dark">
+                            {ev.title}
+                          </h3>
+
+                          <div className="mt-2.5 space-y-1 text-xs text-dark/75">
+                            <p className="flex items-center gap-1.5 font-semibold text-primary">
+                              <Calendar className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {ev.date}
+                                {timeRange ? ` · ${timeRange}` : ''}
+                              </span>
+                            </p>
+                            {ev.location && (
+                              <p className="flex items-center gap-1.5">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>{ev.location}</span>
+                              </p>
+                            )}
+                            <p className="text-dark/60">
+                              Qeydiyyat tarixi: {formatDate(item.registered_at)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-5 flex items-center justify-end border-t border-primary/10 pt-4">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmModal({
+                                type: 'cancel-event',
+                                id: ev.id,
+                                label: ev.title,
+                                title: 'Qeydiyyat ləğv edilsin?',
+                                description: `"${ev.title}" tədbiri üzrə iştirak qeydiyyatınızı ləğv etmək istədiyinizə əminsiniz?`,
+                              })
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>Qeydiyyatı ləğv et</span>
+                          </button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         ) : currentTab === 'outgoing' ? (
           /* 3. Göndərdiyim müraciətlər */
           outgoingApps.length === 0 ? (

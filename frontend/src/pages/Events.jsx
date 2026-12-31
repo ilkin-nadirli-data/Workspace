@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Search,
   CalendarX2,
@@ -9,9 +9,12 @@ import {
   PlusCircle,
   ChevronLeft,
   ChevronRight,
+  CheckCircle2,
+  LogIn,
 } from 'lucide-react'
 import { eventCategories, uiMessages } from '../data/mockData'
-import { getEvents } from '../services/api'
+import { useAuth } from '../context/useAuth'
+import { createEventProposal, getEvents } from '../services/api'
 import EventCard from '../components/EventCard'
 
 const PAGE_SIZE = 12
@@ -35,6 +38,19 @@ const SORT_LABEL_TO_PARAM = {
   'Ən yaxın tarixə görə': 'date_asc',
   'Ən yeni əlavə edilənlər': 'newest',
   'Əlifba sırası ilə (A-Z)': 'title_asc',
+}
+
+const initialProposalForm = {
+  title: '',
+  category: eventCategories[0]?.name || 'Hakaton',
+  description: '',
+  date: '',
+  start_time: '10:00',
+  end_time: '16:00',
+  format: 'Əyani',
+  location: 'Qarabağ Universiteti, Xankəndi',
+  organizer: '',
+  image_url: '',
 }
 
 function resolveInitialEventCategory(paramValue) {
@@ -62,6 +78,8 @@ function buildPageNumbers(currentPage, totalPages) {
 }
 
 function Events() {
+  const { user, isAuthenticated, logout } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [inputValue, setInputValue] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -79,6 +97,13 @@ function Events() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+
+  // Event Proposal Modal state
+  const [proposalModal, setProposalModal] = useState(null) // 'auth' | 'form' | 'submitted' | null
+  const [proposalForm, setProposalForm] = useState(initialProposalForm)
+  const [proposalError, setProposalError] = useState('')
+  const [proposalSubmitting, setProposalSubmitting] = useState(false)
+  const [submittedProposal, setSubmittedProposal] = useState(null)
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -128,6 +153,68 @@ function Events() {
     page,
     reloadTick,
   ])
+
+  const openProposeModal = () => {
+    setProposalError('')
+    if (!isAuthenticated) {
+      setProposalModal('auth')
+      return
+    }
+    setProposalForm({
+      ...initialProposalForm,
+      organizer: user?.full_name || '',
+    })
+    setSubmittedProposal(null)
+    setProposalModal('form')
+  }
+
+  const handleProposalSubmit = async (e) => {
+    e.preventDefault()
+    setProposalError('')
+    if (
+      !proposalForm.title.trim() ||
+      proposalForm.title.trim().length < 3 ||
+      !proposalForm.description.trim() ||
+      proposalForm.description.trim().length < 5 ||
+      !proposalForm.date.trim() ||
+      !proposalForm.location.trim() ||
+      !proposalForm.organizer.trim()
+    ) {
+      setProposalError('Zəhmət olmasa bütün məcburi (*) xanaları doldurun.')
+      return
+    }
+
+    setProposalSubmitting(true)
+    try {
+      const created = await createEventProposal({
+        title: proposalForm.title.trim(),
+        category: proposalForm.category,
+        description: proposalForm.description.trim(),
+        date: proposalForm.date.trim(),
+        start_time: proposalForm.start_time.trim() || null,
+        end_time: proposalForm.end_time.trim() || null,
+        format: proposalForm.format || 'Əyani',
+        location: proposalForm.location.trim(),
+        organizer: proposalForm.organizer.trim(),
+        image_url: proposalForm.image_url.trim() || null,
+      })
+      setSubmittedProposal(created)
+      setProposalModal('submitted')
+      if (created?.status === 'approved') {
+        setLoading(true)
+        setReloadTick((n) => n + 1)
+      }
+    } catch (err) {
+      if (err?.status === 401) {
+        logout()
+        setProposalModal('auth')
+      } else {
+        setProposalError(err.message || uiMessages.error.submission.message)
+      }
+    } finally {
+      setProposalSubmitting(false)
+    }
+  }
 
   const handleRetry = () => {
     setLoading(true)
@@ -189,13 +276,24 @@ function Events() {
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
       {/* Page Header */}
-      <div>
-        <h1 className="font-heading text-3xl font-bold text-dark sm:text-4xl">
-          Tədbirlər
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-dark/75 sm:text-base">
-          Universitet daxilində və tələbə icmalarında keçirilən hakaton, seminar, təlim və görüşləri kəşf edin, komandanızı qurun və iştirak edin.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-3xl font-bold text-dark sm:text-4xl">
+            Tədbirlər
+          </h1>
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-dark/75 sm:text-base">
+            Universitet daxilində və tələbə icmalarında keçirilən hakaton, seminar, təlim və görüşləri kəşf edin, komandanızı qurun və iştirak edin.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openProposeModal}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark focus:ring-2 focus:ring-primary/40 focus:outline-none"
+        >
+          <PlusCircle className="h-4 w-4" />
+          <span>Tədbir təklif et</span>
+        </button>
       </div>
 
       {/* Search & Filter Panel */}
@@ -248,7 +346,6 @@ function Events() {
 
         {/* Separated Event Categories + Date + Format + Sort */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Kateqoriya */}
           <div>
             <label
               htmlFor="event-category-filter"
@@ -271,7 +368,6 @@ function Events() {
             </select>
           </div>
 
-          {/* Tarix */}
           <div>
             <label
               htmlFor="event-date-filter"
@@ -298,7 +394,6 @@ function Events() {
             </select>
           </div>
 
-          {/* Məkan və format */}
           <div>
             <label
               htmlFor="event-format-filter"
@@ -325,7 +420,6 @@ function Events() {
             </select>
           </div>
 
-          {/* Sırala: */}
           <div>
             <label
               htmlFor="event-sort"
@@ -472,11 +566,18 @@ function Events() {
             {uiMessages.empty.no_events.message}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to="/post"
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
+            <button
+              type="button"
+              onClick={openProposeModal}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-dark"
             >
               <PlusCircle className="h-4 w-4" />
+              <span>Tədbir təklif et</span>
+            </button>
+            <Link
+              to="/post"
+              className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-white px-5 py-2.5 text-sm font-semibold text-dark transition-colors hover:bg-light/45"
+            >
               <span>Elan yarat</span>
             </Link>
             {hasActiveFilters && (
@@ -488,6 +589,345 @@ function Events() {
                 {uiMessages.empty.no_events.action}
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Auth Prompt Modal for Event Proposal */}
+      {proposalModal === 'auth' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setProposalModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-primary/25 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <LogIn className="mt-0.5 h-6 w-6 shrink-0 text-primary" />
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  Hesaba daxil olun
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-dark/75">
+                  Yeni tədbir təklifi göndərmək üçün FİFSSPACE hesabınıza daxil olmalısınız.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setProposalModal(null)}
+                className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2.5 text-sm font-semibold text-dark hover:bg-surface"
+              >
+                Ləğv et
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate('/login', { state: { from: '/events' } })
+                }
+                className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+              >
+                Daxil ol
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Event Proposal Form Modal */}
+      {proposalModal === 'form' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setProposalModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-primary/25 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-primary/15 bg-surface px-6 py-4">
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  Tədbir təklif et
+                </h3>
+                <p className="text-xs text-dark/65">
+                  Təklifiniz admin təsdiqindən keçdikdən sonra siyahıda yayımlanacaq.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProposalModal(null)}
+                className="cursor-pointer rounded-lg p-1 text-dark/60 hover:text-dark"
+                aria-label="Bağla"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleProposalSubmit} className="space-y-4 p-6">
+              {proposalError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{proposalError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-dark">
+                  Tədbirin adı *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={proposalForm.title}
+                  onChange={(e) =>
+                    setProposalForm((p) => ({ ...p, title: e.target.value }))
+                  }
+                  placeholder="Məsələn: Süni İntellekt Seminarı"
+                  className="mt-1 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Kateqoriya *
+                  </label>
+                  <select
+                    value={proposalForm.category}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({
+                        ...p,
+                        category: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:outline-none"
+                  >
+                    {eventCategories.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Format
+                  </label>
+                  <select
+                    value={proposalForm.format}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({ ...p, format: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:outline-none"
+                  >
+                    <option value="Əyani">Əyani</option>
+                    <option value="Onlayn">Onlayn</option>
+                    <option value="Hibrid">Hibrid</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-dark">
+                  Təsvir *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={5}
+                  value={proposalForm.description}
+                  onChange={(e) =>
+                    setProposalForm((p) => ({
+                      ...p,
+                      description: e.target.value,
+                    }))
+                  }
+                  placeholder="Tədbirin məqsədi, mövzuları və kimlər üçün nəzərdə tutulduğunu yazın..."
+                  className="mt-1 w-full rounded-xl border border-primary/30 px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Tarix *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={proposalForm.date}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({ ...p, date: e.target.value }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-primary/30 px-3 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Başlama saatı
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="10:00"
+                    value={proposalForm.start_time}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({
+                        ...p,
+                        start_time: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-primary/30 px-3 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Bitmə saatı
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="16:00"
+                    value={proposalForm.end_time}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({
+                        ...p,
+                        end_time: e.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-primary/30 px-3 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Məkan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={proposalForm.location}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({
+                        ...p,
+                        location: e.target.value,
+                      }))
+                    }
+                    placeholder="Qarabağ Universiteti, Xankəndi"
+                    className="mt-1 w-full rounded-xl border border-primary/30 px-3.5 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-dark">
+                    Təşkilatçı *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={proposalForm.organizer}
+                    onChange={(e) =>
+                      setProposalForm((p) => ({
+                        ...p,
+                        organizer: e.target.value,
+                      }))
+                    }
+                    placeholder="Klub, fakültə və ya təşəbbüs qrupu"
+                    className="mt-1 w-full rounded-xl border border-primary/30 px-3.5 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-dark">
+                  Şəkil linki (istəyə bağlı)
+                </label>
+                <input
+                  type="url"
+                  value={proposalForm.image_url}
+                  onChange={(e) =>
+                    setProposalForm((p) => ({
+                      ...p,
+                      image_url: e.target.value,
+                    }))
+                  }
+                  placeholder="https://..."
+                  className="mt-1 w-full rounded-xl border border-primary/30 px-3.5 py-2 text-sm text-dark focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setProposalModal(null)}
+                  className="cursor-pointer rounded-xl border border-primary/25 px-4 py-2 text-sm font-semibold text-dark hover:bg-surface"
+                >
+                  Ləğv et
+                </button>
+                <button
+                  type="submit"
+                  disabled={proposalSubmitting}
+                  className="cursor-pointer rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-dark disabled:opacity-55"
+                >
+                  {proposalSubmitting ? 'Göndərilir...' : 'Təklifi göndər'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Event Proposal Submitted Confirmation Modal */}
+      {proposalModal === 'submitted' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark/55 p-4 backdrop-blur-xs"
+          onClick={() => setProposalModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-primary/25 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-primary" />
+              <div>
+                <h3 className="font-heading text-lg font-bold text-dark">
+                  {submittedProposal?.status === 'approved'
+                    ? 'Tədbir dərc olundu'
+                    : 'Təklifiniz göndərildi'}
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-dark/80">
+                  {submittedProposal?.status === 'approved'
+                    ? 'Tədbir birbaşa Tədbirlər bölməsində yayımlandı.'
+                    : 'Tədbir təklifiniz adminlərə göndərildi. Təsdiqləndikdən sonra siyahıda görünəcək.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <Link
+                to="/profile?tab=events"
+                onClick={() => setProposalModal(null)}
+                className="rounded-xl border border-primary/30 bg-white px-4 py-2.5 text-sm font-semibold text-dark hover:bg-surface"
+              >
+                Profilimdə bax
+              </Link>
+              <button
+                type="button"
+                onClick={() => setProposalModal(null)}
+                className="cursor-pointer rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-dark"
+              >
+                Bağla
+              </button>
+            </div>
           </div>
         </div>
       )}

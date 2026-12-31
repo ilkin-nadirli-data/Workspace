@@ -104,6 +104,11 @@ class User(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    created_events = relationship(
+        "Event",
+        back_populates="creator",
+        passive_deletes=True,
+    )
     audit_logs = relationship(
         "AuditLog",
         back_populates="admin",
@@ -239,7 +244,7 @@ class Event(Base):
             name="ck_events_max_participants",
         ),
         CheckConstraint(
-            "status IN ('active', 'upcoming', 'closed')",
+            "status IN ('approved', 'pending', 'rejected', 'active', 'upcoming', 'closed')",
             name="ck_events_status",
         ),
     )
@@ -262,16 +267,25 @@ class Event(Base):
     status = Column(
         String(30),
         nullable=False,
-        default="active",
-        server_default="active",
+        default="approved",
+        server_default="approved",
         index=True,
     )
     image_url = Column(String(500), nullable=True)
     max_participants = Column(Integer, nullable=True)
+    created_by_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at = Column(
         DateTime(timezone=True), default=utc_now, nullable=False, index=True
     )
 
+    creator = relationship(
+        "User", back_populates="created_events", foreign_keys=[created_by_id]
+    )
     registrations = relationship(
         "EventRegistration",
         back_populates="event",

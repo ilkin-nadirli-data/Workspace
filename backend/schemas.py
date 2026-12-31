@@ -159,6 +159,20 @@ class PaginatedSkillsResponse(BaseModel):
 
 # --- Event Schemas ---
 
+EventStatusLiteral = Literal[
+    "approved", "pending", "rejected", "active", "upcoming", "closed"
+]
+
+
+class EventSubmitterBrief(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    faculty: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class EventCreate(BaseModel):
     title: str = Field(..., min_length=3, max_length=255)
     description: str = Field(..., min_length=5)
@@ -172,7 +186,7 @@ class EventCreate(BaseModel):
     registration_deadline: Optional[str] = Field(default=None, max_length=60)
     organizer: str = Field(..., min_length=2, max_length=200)
     button_text: str = Field(default="İştirak et", max_length=80)
-    status: Literal["active", "upcoming", "closed"] = "active"
+    status: Optional[EventStatusLiteral] = None
     image_url: Optional[str] = Field(default=None, max_length=500)
     max_participants: Optional[int] = Field(default=None, ge=1)
 
@@ -195,7 +209,7 @@ class EventUpdate(BaseModel):
     registration_deadline: Optional[str] = Field(default=None, max_length=60)
     organizer: Optional[str] = Field(default=None, min_length=2, max_length=200)
     button_text: Optional[str] = Field(default=None, max_length=80)
-    status: Optional[Literal["active", "upcoming", "closed"]] = None
+    status: Optional[EventStatusLiteral] = None
     image_url: Optional[str] = Field(default=None, max_length=500)
     max_participants: Optional[int] = Field(default=None, ge=1)
 
@@ -205,6 +219,10 @@ class EventUpdate(BaseModel):
         if value is None:
             return None
         return parse_skills_list(value)
+
+
+class EventReviewPayload(BaseModel):
+    action: Literal["approve", "reject"]
 
 
 class EventResponse(BaseModel):
@@ -221,11 +239,14 @@ class EventResponse(BaseModel):
     registration_deadline: Optional[str] = None
     organizer: str
     button_text: str = "İştirak et"
-    status: str = "active"
+    status: str = "approved"
     image_url: Optional[str] = None
     max_participants: Optional[int] = None
+    created_by_id: Optional[int] = None
+    submitter: Optional[EventSubmitterBrief] = None
     created_at: datetime
     registrations_count: int = 0
+    message: Optional[str] = None
 
     @field_validator("required_skills", mode="before")
     @classmethod

@@ -5,12 +5,84 @@ from sqlalchemy.engine import Engine
 logger = logging.getLogger("fifsspace.migrations")
 
 
+def _migrate_sqlite_events_check_constraint_if_needed(engine: Engine) -> None:
+    """
+    If a pre-existing local SQLite `events` table has an old CHECK constraint
+    that lacks 'approved'/'pending'/'rejected', rebuild it safely preserving all rows.
+    """
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='events'"
+                )
+            ).fetchone()
+            if not row or not row[0]:
+                return
+            ddl = row[0]
+            if "'approved'" in ddl and "'pending'" in ddl:
+                return
+
+        with engine.begin() as conn:
+            conn.execute(text("PRAGMA foreign_keys=OFF"))
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE events_new (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        title VARCHAR(255) NOT NULL,
+                        description TEXT NOT NULL,
+                        category VARCHAR(120) NOT NULL,
+                        required_skills TEXT,
+                        date VARCHAR(120) NOT NULL,
+                        start_time VARCHAR(30),
+                        end_time VARCHAR(30),
+                        format VARCHAR(50),
+                        location VARCHAR(255) NOT NULL,
+                        registration_deadline VARCHAR(60),
+                        organizer VARCHAR(200) NOT NULL,
+                        button_text VARCHAR(80) DEFAULT 'İştirak et' NOT NULL,
+                        status VARCHAR(30) DEFAULT 'approved' NOT NULL,
+                        image_url VARCHAR(500),
+                        max_participants INTEGER,
+                        created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                        created_at DATETIME NOT NULL,
+                        CONSTRAINT ck_events_max_participants CHECK (max_participants IS NULL OR max_participants > 0),
+                        CONSTRAINT ck_events_status CHECK (status IN ('approved', 'pending', 'rejected', 'active', 'upcoming', 'closed'))
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO events_new (
+                        id, title, description, category, required_skills, date,
+                        start_time, end_time, format, location, registration_deadline,
+                        organizer, button_text, status, image_url, max_participants,
+                        created_by_id, created_at
+                    )
+                    SELECT
+                        id, title, description, category, required_skills, date,
+                        start_time, end_time, format, location, registration_deadline,
+                        organizer, button_text,
+                        CASE WHEN status IN ('active', 'upcoming') THEN 'approved' ELSE status END,
+                        image_url, max_participants, created_by_id, created_at
+                    FROM events
+                    """
+                )
+            )
+            conn.execute(text("DROP TABLE events"))
+            conn.execute(text("ALTER TABLE events_new RENAME TO events"))
+            conn.execute(text("PRAGMA foreign_keys=ON"))
+    except Exception as exc:
+        logger.warning("SQLite events check-constraint rebuild skipped: %s", exc)
+
+
 def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
     """
     Idempotently apply schema additions to pre-existing PostgreSQL (Supabase)
     or SQLite databases without dropping or corrupting existing rows.
-    Note: `Base.metadata.create_all(bind=engine)` runs prior to this function
-    and creates any brand-new tables (`audit_logs`, `applications`, `notifications`).
     """
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
@@ -58,7 +130,6 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
         except Exception as exc:
             logger.debug("Index creation note on users.username: %s", exc)
 
-    # Ensure Stage 2 columns/indexes exist if applications or notifications pre-existed
     if "applications" in existing_tables:
         app_cols = {col["name"] for col in inspector.get_columns("applications")}
         if "updated_at" not in app_cols:
@@ -106,23 +177,74 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
             except Exception as exc:
                 logger.warning("notifications.is_read migration skipped: %s", exc)
 
-    # On PostgreSQL, ensure events.ck_events_status allows 'active' alongside 'upcoming' and 'closed'
-    if not is_sqlite and "events" in existing_tables:
-        try:
-            with engine.begin() as conn:
-                conn.execute(
-                    text("ALTER TABLE events DROP CONSTRAINT IF EXISTS ck_events_status")
-                )
-                conn.execute(
-                    text(
-                        "ALTER TABLE events ADD CONSTRAINT ck_events_status "
-                        "CHECK (status IN ('active', 'upcoming', 'closed'))"
+    # Event Approval Workflow migrations (status + created_by_id + check constraint)
+    if "events" in existing_tables:
+        event_cols = {col["name"] for col in inspector.get_columns("events")}
+        if "status" not in event_cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            "ALTER TABLE events ADD COLUMN status VARCHAR(30) "
+                            "NOT NULL DEFAULT 'approved'"
+                        )
                     )
-                )
-        except Exception as exc:
-            logger.warning("PostgreSQL ck_events_status update skipped: %s", exc)
+            except Exception as exc:
+                logger.warning("events.status migration skipped: %s", exc)
 
-    # Stage 3: Ensure performance indexes exist on frequently filtered/sorted columns
+        if "created_by_id" not in event_cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            "ALTER TABLE events ADD COLUMN created_by_id INTEGER "
+                            "REFERENCES users(id) ON DELETE SET NULL"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("events.created_by_id migration skipped: %s", exc)
+
+        if is_sqlite:
+            _migrate_sqlite_events_check_constraint_if_needed(engine)
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            "UPDATE events SET status = 'approved' "
+                            "WHERE status IN ('active', 'upcoming')"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("SQLite events status normalization skipped: %s", exc)
+        else:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            "ALTER TABLE events DROP CONSTRAINT IF EXISTS ck_events_status"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "UPDATE events SET status = 'approved' "
+                            "WHERE status IN ('active', 'upcoming')"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "ALTER TABLE events ALTER COLUMN status SET DEFAULT 'approved'"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "ALTER TABLE events ADD CONSTRAINT ck_events_status "
+                            "CHECK (status IN ('approved', 'pending', 'rejected', 'active', 'upcoming', 'closed'))"
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("PostgreSQL events approval migration skipped: %s", exc)
+
+    # Performance indexes on frequently filtered/sorted columns
     index_statements = [
         ("users", "CREATE INDEX IF NOT EXISTS ix_users_created_at ON users (created_at)"),
         ("skills", "CREATE INDEX IF NOT EXISTS ix_skills_status ON skills (status)"),
@@ -133,6 +255,7 @@ def run_safe_migrations(engine: Engine, is_sqlite: bool) -> None:
         ("events", "CREATE INDEX IF NOT EXISTS ix_events_status ON events (status)"),
         ("events", "CREATE INDEX IF NOT EXISTS ix_events_category ON events (category)"),
         ("events", "CREATE INDEX IF NOT EXISTS ix_events_date ON events (date)"),
+        ("events", "CREATE INDEX IF NOT EXISTS ix_events_created_by_id ON events (created_by_id)"),
         ("events", "CREATE INDEX IF NOT EXISTS ix_events_created_at ON events (created_at)"),
         ("event_registrations", "CREATE INDEX IF NOT EXISTS ix_event_registrations_user_id ON event_registrations (user_id)"),
         ("event_registrations", "CREATE INDEX IF NOT EXISTS ix_event_registrations_event_id ON event_registrations (event_id)"),

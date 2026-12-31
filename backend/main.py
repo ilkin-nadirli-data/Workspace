@@ -103,7 +103,7 @@ def public_platform_stats(db: Session = Depends(get_db)):
     )
     active_events = (
         db.query(models.Event)
-        .filter(models.Event.status.in_(["active", "upcoming"]))
+        .filter(models.Event.status == "approved")
         .count()
     )
     payload = {

@@ -5,10 +5,13 @@ import {
   AlertCircle,
   BarChart3,
   Calendar,
+  Check,
   CheckCircle2,
   ClipboardList,
+  Inbox,
   Layers,
   Lock,
+  MapPin,
   Pencil,
   PlusCircle,
   RefreshCw,
@@ -33,6 +36,7 @@ import {
   adminDeleteEvent,
   adminDeleteSkill,
   adminDeleteUser,
+  adminReviewEventProposal,
   adminToggleEventStatus,
   adminToggleSkillStatus,
   adminToggleUserBlock,
@@ -43,6 +47,7 @@ import {
   getAdminEvents,
   getAdminSkills,
   getAdminUsers,
+  getPendingAdminEvents,
   getSuperAdminAdmins,
   superAdminToggleAdminStatus,
 } from '../services/api'
@@ -60,6 +65,8 @@ const ACTION_LABELS = {
   SKILL_STATUS_TOGGLE: 'Elan statusu',
   SKILL_DELETE: 'Elan silindi',
   EVENT_CREATE: 'Yeni tədbir',
+  EVENT_APPROVE: 'Tədbir təsdiqləndi',
+  EVENT_REJECT: 'Tədbir rədd edildi',
   EVENT_UPDATE: 'Tədbir redaktəsi',
   EVENT_STATUS_TOGGLE: 'Tədbir statusu',
   EVENT_DELETE: 'Tədbir silindi',
@@ -297,18 +304,22 @@ const emptyEventForm = {
   registration_deadline: '',
   organizer: 'Qarabağ Universiteti',
   max_participants: '',
-  status: 'active',
+  status: 'approved',
 }
 
 function AdminDashboard() {
   const { user, token, isAuthenticated, loadingAuth } = useAuth()
   const isSuperAdmin = Boolean(user?.is_admin && user?.role === 'superadmin')
 
-  const [activeTab, setActiveTab] = useState('analytics') // 'analytics' | 'content' | 'users' | 'audit'
+  const [activeTab, setActiveTab] = useState('analytics') // 'analytics' | 'proposals' | 'content' | 'users' | 'audit'
   const [contentType, setContentType] = useState('skills') // 'skills' | 'events'
 
   const [banner, setBanner] = useState(null) // { type: 'success' | 'error', text: string }
   const [busyActionId, setBusyActionId] = useState(null)
+
+  // Pending event proposals state
+  const [pendingEvents, setPendingEvents] = useState([])
+  const [loadingProposals, setLoadingProposals] = useState(false)
 
   // Analytics state
   const [daysRange, setDaysRange] = useState(14)
@@ -365,6 +376,18 @@ function AdminDashboard() {
     }
   }, [daysRange, showNotice])
 
+  const loadPendingProposals = useCallback(async () => {
+    setLoadingProposals(true)
+    try {
+      const list = await getPendingAdminEvents()
+      setPendingEvents(Array.isArray(list) ? list : [])
+    } catch (err) {
+      showNotice('error', err.message || 'Tədbir təkliflərini yükləmək mümkün olmadı.')
+    } finally {
+      setLoadingProposals(false)
+    }
+  }, [showNotice])
+
   const loadContent = useCallback(async () => {
     setLoadingContent(true)
     try {
@@ -419,9 +442,11 @@ function AdminDashboard() {
   useEffect(() => {
     if (loadingAuth || !isAuthenticated || !token || !user?.is_admin) return
     let active = true
-    getAdminAnalytics(daysRange)
-      .then((res) => {
-        if (active) setAnalytics(res)
+    Promise.all([getAdminAnalytics(daysRange), getPendingAdminEvents()])
+      .then(([res, pendingRes]) => {
+        if (!active) return
+        setAnalytics(res)
+        setPendingEvents(Array.isArray(pendingRes) ? pendingRes : [])
       })
       .catch((err) => {
         if (active) {
@@ -440,7 +465,20 @@ function AdminDashboard() {
     if (loadingAuth || !isAuthenticated || !token || !user?.is_admin) return
     let active = true
 
-    if (activeTab === 'content') {
+    if (activeTab === 'proposals') {
+      getPendingAdminEvents()
+        .then((list) => {
+          if (active) setPendingEvents(Array.isArray(list) ? list : [])
+        })
+        .catch((err) => {
+          if (active) {
+            showNotice(
+              'error',
+              err.message || 'Tədbir təkliflərini yükləmək mümkün olmadı.'
+            )
+          }
+        })
+    } else if (activeTab === 'content') {
       Promise.all([
         getAdminSkills(contentSearch, contentStatus),
         getAdminEvents(contentSearch, contentStatus),
@@ -525,9 +563,36 @@ function AdminDashboard() {
   const handleRefreshCurrent = () => {
     setBanner(null)
     loadAnalytics(daysRange)
+    loadPendingProposals()
     if (activeTab === 'content') loadContent()
     if (activeTab === 'users') loadUsersAndAdmins()
     if (activeTab === 'audit') loadAuditLogs()
+  }
+
+  // --- Event Proposal Review Handler ---
+
+  const handleReviewProposal = async (proposal, action) => {
+    setBusyActionId(`proposal-${proposal.id}-${action}`)
+    try {
+      const updated = await adminReviewEventProposal(proposal.id, action)
+      setPendingEvents((prev) => prev.filter((item) => item.id !== proposal.id))
+      setEvents((prev) =>
+        prev.some((item) => item.id === updated.id)
+          ? prev.map((item) => (item.id === updated.id ? updated : item))
+          : prev
+      )
+      showNotice(
+        'success',
+        action === 'approve'
+          ? `"${proposal.title}" təklifi təsdiqləndi və Tədbirlər bölməsində yayımlandı.`
+          : `"${proposal.title}" təklifi rədd edildi və tələbəyə bildiriş göndərildi.`
+      )
+      loadAnalytics(daysRange)
+    } catch (err) {
+      showNotice('error', err.message)
+    } finally {
+      setBusyActionId(null)
+    }
   }
 
   // --- Content Handlers ---
@@ -615,6 +680,10 @@ function AdminDashboard() {
 
   const openEventEdit = (ev) => {
     setEditingEvent(ev)
+    const normalizedStatus =
+      ev.status === 'active' || ev.status === 'upcoming'
+        ? 'approved'
+        : ev.status || 'approved'
     setEventForm({
       title: ev.title || '',
       category: ev.category || eventCategories[0]?.name || 'Hakaton',
@@ -630,7 +699,7 @@ function AdminDashboard() {
       registration_deadline: ev.registration_deadline || '',
       organizer: ev.organizer || '',
       max_participants: ev.max_participants ? String(ev.max_participants) : '',
-      status: ev.status === 'closed' ? 'closed' : 'active',
+      status: normalizedStatus,
     })
   }
 
@@ -864,12 +933,19 @@ function AdminDashboard() {
       <div className="mt-6 flex flex-wrap gap-2 border-b border-primary/15 pb-3">
         {[
           { id: 'analytics', label: 'Analitika və Qrafiklər', icon: BarChart3 },
+          {
+            id: 'proposals',
+            label: 'Tədbir Təklifləri',
+            icon: Inbox,
+            badgeCount: pendingEvents.length,
+          },
           { id: 'content', label: 'Kontent İdarəetməsi', icon: Layers },
           { id: 'users', label: 'İstifadəçi İdarəetməsi', icon: Users },
           { id: 'audit', label: 'Audit Jurnalı', icon: ClipboardList },
         ].map((tab) => {
           const Icon = tab.icon
           const active = activeTab === tab.id
+          const hasBadge = typeof tab.badgeCount === 'number'
           return (
             <button
               key={tab.id}
@@ -883,6 +959,19 @@ function AdminDashboard() {
             >
               <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
+              {hasBadge && (
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : tab.badgeCount > 0
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-white text-dark/70'
+                  }`}
+                >
+                  {tab.badgeCount}
+                </span>
+              )}
             </button>
           )
         })}
@@ -1095,6 +1184,158 @@ function AdminDashboard() {
       )}
 
       {/* ====================================================================
+          MODULE P: EVENT PROPOSALS (ADMIN APPROVAL WORKFLOW)
+         ==================================================================== */}
+      {activeTab === 'proposals' && (
+        <div className="mt-6 space-y-5">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-primary/20 bg-surface p-5 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="font-heading text-lg font-bold text-dark">
+                Gözləyən Tədbir Təklifləri ({pendingEvents.length})
+              </h2>
+              <p className="text-xs text-dark/70">
+                Tələbələr tərəfindən göndərilən tədbir müraciətləri yalnız təsdiqləndikdən sonra ictimai Tədbirlər bölməsində yayımlanır.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewEventModal}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-dark sm:text-sm"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Birbaşa yeni tədbir yayımla</span>
+            </button>
+          </div>
+
+          {loadingProposals ? (
+            <div className="rounded-2xl border border-primary/15 bg-white p-10 text-center text-sm text-dark/65">
+              Tədbir təklifləri yüklənir...
+            </div>
+          ) : pendingEvents.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/25 bg-surface px-6 py-14 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-light/70 text-primary">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <h3 className="mt-4 font-heading text-lg font-bold text-dark">
+                Gözləmədə olan tədbir təklifi yoxdur
+              </h3>
+              <p className="mt-1.5 max-w-md text-sm text-dark/70">
+                Tələbələr yeni tədbir təklifi göndərdikdə burada görünəcək və təsdiqləyə və ya rədd edə biləcəksiniz.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {pendingEvents.map((ev) => {
+                const timeRange =
+                  ev.start_time && ev.end_time
+                    ? `${ev.start_time} – ${ev.end_time}`
+                    : ev.start_time || ''
+                return (
+                  <article
+                    key={ev.id}
+                    className="flex flex-col justify-between rounded-2xl border border-primary/20 bg-white p-5 shadow-2xs"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-lg border border-primary/30 bg-light/55 px-2.5 py-0.5 text-xs font-semibold text-dark">
+                            {ev.category}
+                          </span>
+                          {ev.format && (
+                            <span className="rounded-md bg-surface px-2.5 py-0.5 text-xs font-medium text-primary ring-1 ring-primary/20">
+                              {ev.format}
+                            </span>
+                          )}
+                        </div>
+                        <span className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                          Gözləmədə (#{ev.id})
+                        </span>
+                      </div>
+
+                      {ev.image_url && (
+                        <div className="mt-3 overflow-hidden rounded-xl border border-primary/15 bg-surface">
+                          <img
+                            src={ev.image_url}
+                            alt={ev.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-40 w-full object-cover"
+                          />
+                        </div>
+                      )}
+
+                      <h3 className="mt-3 font-heading text-lg font-bold text-dark">
+                        {ev.title}
+                      </h3>
+                      <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-dark/80">
+                        {ev.description}
+                      </p>
+
+                      <div className="mt-3.5 space-y-1.5 rounded-xl bg-surface p-3.5 text-xs text-dark/80">
+                        <p className="flex items-center gap-1.5 font-semibold text-primary">
+                          <Calendar className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Tarix: {ev.date}
+                            {timeRange ? ` · ${timeRange}` : ''}
+                          </span>
+                        </p>
+                        <p className="flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          <span>Məkan: {ev.location}</span>
+                        </p>
+                        <p>
+                          <strong>Təşkilatçı:</strong> {ev.organizer}
+                        </p>
+                        {ev.submitter && (
+                          <p className="border-t border-primary/10 pt-1.5 text-dark/75">
+                            <strong>Təklif edən tələbə:</strong>{' '}
+                            {ev.submitter.full_name} ({ev.submitter.email})
+                            {ev.submitter.faculty ? ` · ${ev.submitter.faculty}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-primary/10 pt-4">
+                      <span className="text-xs text-dark/55">
+                        Göndərilib: {formatDateTime(ev.created_at)}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            busyActionId === `proposal-${ev.id}-approve` ||
+                            busyActionId === `proposal-${ev.id}-reject`
+                          }
+                          onClick={() => handleReviewProposal(ev, 'approve')}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-dark disabled:opacity-50"
+                        >
+                          <Check className="h-4 w-4" />
+                          <span>Təsdiqlə</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            busyActionId === `proposal-${ev.id}-approve` ||
+                            busyActionId === `proposal-${ev.id}-reject`
+                          }
+                          onClick={() => handleReviewProposal(ev, 'reject')}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+                        >
+                          <X className="h-4 w-4" />
+                          <span>Rədd et</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ====================================================================
           MODULE B: CONTENT MANAGEMENT (SKILLS & EVENTS)
          ==================================================================== */}
       {activeTab === 'content' && (
@@ -1143,7 +1384,13 @@ function AdminDashboard() {
                 className="rounded-xl border border-primary/30 bg-white px-3 py-2 text-xs font-medium text-dark focus:border-primary focus:outline-none sm:text-sm"
               >
                 <option value="all">Bütün statuslar</option>
-                <option value="active">Yalnız aktiv</option>
+                <option value="active">Yalnız aktiv / təsdiqlənmiş</option>
+                {contentType === 'events' && (
+                  <>
+                    <option value="pending">Yalnız gözləmədə</option>
+                    <option value="rejected">Yalnız rədd edilmiş</option>
+                  </>
+                )}
                 <option value="closed">Yalnız bağlı</option>
               </select>
 
@@ -1311,12 +1558,22 @@ function AdminDashboard() {
                         <td className="px-4 py-3.5">
                           <span
                             className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                              !isClosed
-                                ? 'bg-light/70 text-dark'
-                                : 'bg-gray-100 text-gray-600'
+                              ev.status === 'pending'
+                                ? 'border border-amber-300 bg-amber-50 text-amber-900'
+                                : ev.status === 'rejected'
+                                  ? 'border border-red-200 bg-red-50 text-red-700'
+                                  : !isClosed
+                                    ? 'bg-light/70 text-dark'
+                                    : 'bg-gray-100 text-gray-600'
                             }`}
                           >
-                            {isClosed ? 'closed' : 'active'}
+                            {ev.status === 'pending'
+                              ? 'pending'
+                              : ev.status === 'rejected'
+                                ? 'rejected'
+                                : isClosed
+                                  ? 'closed'
+                                  : 'approved'}
                           </span>
                         </td>
                         <td className="px-4 py-3.5">
@@ -1966,7 +2223,9 @@ function AdminDashboard() {
                     }
                     className="mt-1 w-full rounded-xl border border-primary/30 bg-white px-3.5 py-2.5 text-sm text-dark focus:border-primary focus:outline-none"
                   >
-                    <option value="active">active (Aktiv)</option>
+                    <option value="approved">approved (Təsdiqlənmiş / Aktiv)</option>
+                    <option value="pending">pending (Gözləmədə)</option>
+                    <option value="rejected">rejected (Rədd edilmiş)</option>
                     <option value="closed">closed (Bağlı)</option>
                   </select>
                 </div>
